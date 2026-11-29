@@ -3,12 +3,15 @@ import hashlib
 import hmac
 import os
 import re
+import select
 import socket
+import time
 import json
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlsplit, parse_qs
 from .build import build_info
+from .foreground import apps_snapshot
 
 
 class LocalServer(ThreadingHTTPServer):
@@ -30,6 +33,9 @@ REMOTE_ORIGINS = frozenset({
     'https://next.keybard.svalboard.com',  # bleeding edge: prerelease (x) tags
 })
 
+# How long /api/host/layout holds a request before answering with an unchanged layout.
+LAYOUT_WAIT_S = 10
+
 
 def paranoid_policy_ok(html):
     """The page's first element after <meta charset> must be the strict Keybard Paranoid policy."""
@@ -40,6 +46,20 @@ def paranoid_policy_ok(html):
             and bool(policy.get('script-src')) and all(re.fullmatch(r"'sha256-[A-Za-z0-9+/=]+'", s) for s in policy['script-src'])
             and set(policy.get('connect-src', [])) <= {"'self'", 'data:', 'blob:'}
             and policy.get('base-uri') == ["'none'"] and policy.get('form-action') == ["'none'"])
+
+
+def web_base_problem(index_html):
+    """Why a Keybard web build can't be served from the overlay's root, or None.
+
+    Every script and stylesheet must load from /assets/. A build made in Git Bash with
+    VITE_BASE_PATH=/ loads them from /Program Files/Git/assets/ instead (Git Bash rewrites
+    the path), so every one 404s and the overlay draws nothing."""
+    urls = re.findall(r'<script[^>]*\ssrc="([^"]+)"', index_html) + re.findall(r'<link[^>]*\srel="(?:stylesheet|modulepreload)"[^>]*\shref="([^"]+)"', index_html)
+    scripts = re.findall(r'<script[^>]*\ssrc="([^"]+)"', index_html)
+    wrong = [u for u in urls if not u.startswith(('/assets/', 'data:', 'blob:')) and not re.match(r'[a-z]+://', u)]
+    if not scripts or wrong:
+        return f'index.html loads {wrong or "no scripts"}, not /assets/: rebuild Keybard with VITE_BASE_PATH=/ from PowerShell (in Git Bash, also MSYS_NO_PATHCONV=1)'
+    return None
 
 
 def is_paranoid_page(index):
@@ -56,7 +76,7 @@ def load_paranoid_page(assets):
     return data.replace(b'<html lang="en">', b'<html lang="en" data-keybard-host="true">', 1)
 
 
-def make_server(state, assets, dispatch, port=0, remote_origins=REMOTE_ORIGINS, paranoid=False, page=None):
+def make_server(state, assets, dispatch, port=0, remote_origins=REMOTE_ORIGINS, paranoid=False, page=None, apps=apps_snapshot):
     # In paranoid mode `page` is the verified page bytes; nothing else is served.
     remote_origins = frozenset(remote_origins)
     # Which release this is and which Keybard it serves, so Keybard can tell the user.
@@ -110,15 +130,47 @@ def make_server(state, assets, dispatch, port=0, remote_origins=REMOTE_ORIGINS, 
             self.end_headers()
             self.wfile.write(body)
 
+        def peer_gone(self):
+            """True once the client has closed its connection (a readable socket with nothing to read)."""
+            try:
+                readable, _, _ = select.select([self.connection], [], [], 0)
+                return bool(readable) and self.connection.recv(1, socket.MSG_PEEK) == b''
+            except OSError:
+                return True
+
         def do_GET(self):
             path = urlsplit(self.path)
             if not (self.api_ok() if path.path.startswith('/api/host/') else self.origin_ok()):
                 return self.reply({'error': 'Local origin required'}, 403)
+            if path.path == '/api/host/apps':
+                # App rules: the app in front and the apps with windows, for Keybard's app picker.
+                # Which apps someone runs is private, so this also needs the session token.
+                if not hmac.compare_digest(self.headers.get('X-Keybard-Token', ''), state.token):
+                    return self.reply({'error': 'Local host authorization required'}, 403)
+                return self.reply(apps())
             if path.path == '/api/host/bootstrap': return self.reply(dict(token=state.token, apiVersion=1, paranoid=paranoid, **build))
             if path.path == '/api/host/state':
-                try: revision = int(parse_qs(path.query).get('layout', ['-1'])[0])
+                query = parse_qs(path.query)
+                try: revision = int(query.get('layout', ['-1'])[0])
                 except ValueError: return self.reply({'error': 'Invalid layout revision'}, 400)
+                # A page drawing the overlay (?hostOverlay) shows the layer and held keys: read them fast.
+                if query.get('overlay') == ['1']: state.polled_at = time.monotonic()
+                state.read_at = time.monotonic()
                 return self.reply(state.snapshot(revision))
+            if path.path == '/api/host/layout':
+                # Long poll for Key legends: Automatic. Answers when the computer's layout is no longer
+                # `known` (its osLayout id), or after LAYOUT_WAIT_S. Keybard asks only while its tab is visible.
+                known = parse_qs(path.query).get('known', [''])[0][:64]
+                deadline = time.monotonic() + LAYOUT_WAIT_S
+                while True:
+                    # Short waits, so a tab that hides or closes (its fetch aborted, the socket closed) stops
+                    # holding a waiter, and with it the Overlay's layout reads, within a quarter second.
+                    value, changed = state.wait_os_layout(known, min(0.25, max(0.0, deadline - time.monotonic())))
+                    if changed or time.monotonic() >= deadline: break
+                    if self.peer_gone(): self.close_connection = True; return
+                # A tab hidden or closed while waiting has gone: nothing to answer, and nothing to log.
+                try: return self.reply(dict(osLayout=value))
+                except (BrokenPipeError, ConnectionAbortedError, ConnectionResetError): self.close_connection = True; return
             if page is not None:
                 if path.path not in ('/', '/index.html'): return self.reply({'error': 'Not found'}, 404)
                 self.send_response(200)
@@ -148,6 +200,12 @@ def make_server(state, assets, dispatch, port=0, remote_origins=REMOTE_ORIGINS, 
                     revision = state.configure(value['config'], value['revision'])
                     dispatch({'op': 'configure'})
                     return self.reply({'revision': revision})
+                if self.path == '/api/host/quit':
+                    # A newer start asks this one to quit. Only the local page or program, never a website,
+                    # and never a paranoid host, which takes no commands beyond its own.
+                    if paranoid or not self.origin_ok(): return self.reply({'error': 'Local origin required'}, 403)
+                    dispatch({'op': 'quit'})
+                    return self.reply({'accepted': True}, 202)
                 if self.path != '/api/host/command': return self.reply({'error': 'Unknown API'}, 404)
                 op = value.get('op')
                 if op not in ('show', 'place', 'connect', 'disconnect', 'reload', 'refresh', 'scan', 'practice', 'pointingLook'):

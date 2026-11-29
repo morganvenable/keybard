@@ -3,6 +3,7 @@ import "./SecondarySidebar.css";
 import * as React from "react";
 import { ArrowLeft, Pin, X } from "lucide-react";
 
+import { AnyKeyButton } from "./components/AnyKey";
 import BindingEditorContainer from "./components/BindingEditor/BindingEditorContainer";
 import EditorSidePanel from "./components/EditorSidePanel";
 import { ComboEditorTitle } from "./components/ComboEditorTitle";
@@ -38,7 +39,7 @@ export const DETAIL_SIDEBAR_WIDTH = "32rem";
 /** Narrower than this, the dock stacks its title row above the keys. */
 const COMBO_DOCK_ONE_ROW_MIN = 660;
 export const getDetailPanelHeight = (panel: string | null | undefined, height: number): string | number =>
-    ["settings", "scanlab", "quickstart", "layouts"].includes(panel ?? "")
+    ["settings", "scanlab", "trackball", "quickstart", "layouts"].includes(panel ?? "")
         ? "min(60dvh, 36rem)" : height;
 
 /**
@@ -92,6 +93,7 @@ const AlternativeHeader = ({ onBack, menus, holdEditorTitle = false, showBack = 
                 </h2>
                 {shownSubtitle && <p className="mt-1.5 text-sm leading-tight text-muted-foreground truncate max-w-[18rem]" data-binding-editor-subtitle>{shownSubtitle}</p>}
             </div>}
+            {!editing && !holding && <div className="ml-auto"><AnyKeyButton /></div>}
         </div>
     );
 };

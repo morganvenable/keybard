@@ -1,10 +1,11 @@
 import { developerSettingsCopy } from "@/utils/developer-settings-copy";
+import { MS_PER_STORED_SECOND, fromDisplay, roundedNote, storesExactly, toDisplay } from "@/utils/display-scale";
+import { rangeInputWidth } from "@/components/CustomUI/controls/RangeControl";
 import { appStorage } from "@/utils/app-storage";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useKeyboard } from "@/contexts/KeyboardContext";
-import DeveloperTuningSection from "./DeveloperTuningSection";
 import { useLayoutSettings } from "@/contexts/LayoutSettingsContext";
 import DescriptionBlock from "@/layout/SecondarySidebar/components/DescriptionBlock";
 import { customValueService } from "@/services/custom-value.service";
@@ -27,6 +28,8 @@ import {
     type ScanLabIdle,
     type IdleSettings,
     HAND_NAMES,
+    OPTICAL_DEBOUNCE_MS,
+    DOUBLE_DOWN_DEBOUNCE_MS,
     ROW_NAMES,
     SweepState,
     type Hand,
@@ -37,6 +40,7 @@ import {
 } from "@/services/scanlab.service";
 import { cn } from "@/lib/utils";
 import { PARANOID, userIsLooking } from "@/lib/paranoid";
+import { matrixTesterOpen } from "@/lib/matrix-tester-lock";
 
 type Axis = "pre" | "post";
 type ByHand<T> = { 0: T; 1: T };
@@ -60,16 +64,18 @@ const mono = "font-mono tabular-nums";
  * - Sweep: run frames at a series of candidate timings and count per-key
  *   mismatches against a reference captured at safe timing. Keys held during
  *   the sweep are part of the reference, so pressed states can be covered.
- * - Apply: write explicit pre/post-wait to the keyboard (both halves).
+ * - Apply: write the pre/post-wait to the keyboard (both halves).
  */
-const fmtMs = (ms: number) => (ms >= 1000 ? `${(ms / 1000).toFixed(ms % 1000 ? 1 : 0)} s` : `${ms} ms`);
 const fmtPeriod = (us: number) => (us >= 10000 ? `${(us / 1000).toFixed(us >= 100000 ? 0 : 1)} ms` : `${us} µs`);
+
+/** The other half takes a debounce change from the presence ping, every 0.5 s: read both halves back after this. */
+const DEBOUNCE_SYNC_MS = 700;
 
 /** How long the armed reboot button waits for its confirming click. Generous so scripted clicks fit too. */
 const REBOOT_CONFIRM_WINDOW_MS = 20000;
 
 const ScanLabPanel = () => {
-    const { isConnected, connect } = useKeyboard();
+    const { isConnected, connect, setKeyboard } = useKeyboard();
     const { layoutMode } = useLayoutSettings();
     const isHorizontal = layoutMode === "bottombar";
 
@@ -95,6 +101,8 @@ const ScanLabPanel = () => {
     const [rebootArmedFor, setRebootArmedFor] = useState<Hand | null>(null);
     const [rebootNote, setRebootNote] = useState<string | null>(null);
     const pacingSeededRef = useRef(false);
+    // The saved optical debounce mode; null when no half's firmware has the switch.
+    const [debounceOn, setDebounceOn] = useState<boolean | null>(null);
     // Per-browser current model (baseline mA, mA per lit row) so the panel can
     // turn measured duty into an expected total current without the ammeter.
     const [baselineMa, setBaselineMa] = useState(() => {
@@ -120,6 +128,16 @@ const ScanLabPanel = () => {
             }
         }
         setStatus(next);
+        if (HANDS.some((h) => next[h]?.reachable && next[h]?.debounceSwitch)) {
+            try {
+                setDebounceOn(await scanlabService.getOpticalDebounce());
+            } catch (e) {
+                setDebounceOn(null);
+                setError(e instanceof Error ? e.message : String(e));
+            }
+        } else {
+            setDebounceOn(null);
+        }
         const any = next[0]?.reachable ? next[0] : next[1];
         if (any) {
             setApplyPre(any.savedPrewaitUs || any.effPrewaitUs);
@@ -160,7 +178,8 @@ const ScanLabPanel = () => {
     useEffect(() => {
         if (!isConnected || busy) return;
         // Paranoid: idle readings reveal typing timing, so only take them while you're looking.
-        const tick = () => { if (!PARANOID || userIsLooking()) refreshPower(); };
+        // Never while the matrix tester is open: it has the link to itself.
+        const tick = () => { if ((!PARANOID || userIsLooking()) && !matrixTesterOpen()) refreshPower(); };
         tick();
         const id = setInterval(tick, 1000);
         return () => clearInterval(id);
@@ -229,9 +248,19 @@ const ScanLabPanel = () => {
 
     const handleApply = (pre: number, post: number) =>
         run("Applying…", async () => {
-            await scanlabService.applyTiming(pre, post);
-            customValueService.setCached("id_scan_prewait_us", pre);
-            customValueService.setCached("id_scan_postwait_us", post);
+            const back = await scanlabService.applyTiming(pre, post);
+            customValueService.setCached("id_scan_prewait_us", back.prewaitUs);
+            customValueService.setCached("id_scan_postwait_us", back.postwaitUs);
+            // The Tuning section and the saved layout file read keyboard.custom_values.
+            setKeyboard((current) => {
+                if (!current?.custom_values) return current;
+                const set = (key: string, v: number) => (e: NonNullable<typeof current.custom_values>[number]) =>
+                    e.key === key ? { ...e, data: [v & 0xff, (v >> 8) & 0xff] } : e;
+                return { ...current, custom_values: current.custom_values
+                    .map(set("id_scan_prewait_us", back.prewaitUs)).map(set("id_scan_postwait_us", back.postwaitUs)) };
+            });
+            setApplyPre(back.prewaitUs);
+            setApplyPost(back.postwaitUs);
             await refreshStatus();
         });
 
@@ -244,6 +273,14 @@ const ScanLabPanel = () => {
             customValueService.setCached("id_scan_deep_after_s", idle.deepAfterS);
             customValueService.setCached("id_scan_deep_period_ms", idle.deepPeriodMs);
             await refreshPower();
+        });
+
+    const handleDebounce = (on: boolean) =>
+        run(on ? "Turning optical debounce on…" : "Turning optical debounce off…", async () => {
+            await scanlabService.setOpticalDebounce(on);
+            setDebounceOn(on);
+            await new Promise((r) => setTimeout(r, DEBOUNCE_SYNC_MS));
+            await refreshStatus();
         });
 
     const handleIdleFeature = (feature: IdleFeature, on: boolean) => {
@@ -346,15 +383,34 @@ const ScanLabPanel = () => {
                             <>
                                 <span>Revision <b>{hwRevisionName(s.hwRevision)}</b></span>
                                 <span className={mono}>pre {s.effPrewaitUs} µs · post {s.effPostwaitUs} µs</span>
-                                <span className="text-muted-foreground">
-                                    {s.savedPrewaitUs || s.savedPostwaitUs ? "explicit" : `turbo table ${s.turboIndex}`}
-                                    {s.sweepState !== SweepState.Idle && ` · sweep ${SweepState[s.sweepState]}`}
-                                </span>
+                                {s.sweepState !== SweepState.Idle && (
+                                    <span className="text-muted-foreground">sweep {SweepState[s.sweepState]}</span>
+                                )}
                             </>
                         )}
                     </div>
                 );
             })}
+        </div>
+    );
+
+    // Halves whose firmware lacks the switch, or that haven't taken the mode yet.
+    const debounceHalfNotes = debounceOn === null ? [] : HANDS.flatMap((h) => {
+        const s = status[h];
+        if (!s?.reachable) return [];
+        if (!s.debounceSwitch) return [`${HAND_NAMES[h]} half: its firmware has no debounce switch.`];
+        if (s.opticalDebounceOn !== debounceOn) return [`${HAND_NAMES[h]} half: still ${s.opticalDebounceOn ? "on" : "off"}; it follows within a second.`];
+        return [];
+    });
+
+    const debounceSection = debounceOn === null ? null : (
+        <div className="flex flex-col gap-1" data-testid="debounce-section">
+            <label className="flex items-center gap-2 text-sm font-medium text-kb-ink">
+                <input type="checkbox" checked={debounceOn} disabled={!!busy} onChange={(e) => handleDebounce(e.target.checked)} data-testid="debounce-optical" />
+                <span data-testid="debounce-label">Debounce optical keys: {debounceOn ? `${OPTICAL_DEBOUNCE_MS} ms` : "off"}</span>
+            </label>
+            <p className="text-xs text-muted-foreground" data-testid="debounce-dd-note">The thumb Double Down is always debounced: {DOUBLE_DOWN_DEBOUNCE_MS} ms</p>
+            {debounceHalfNotes.map((n) => <p key={n} className="text-xs text-muted-foreground" data-testid="debounce-half-note">{n}</p>)}
         </div>
     );
 
@@ -440,7 +496,7 @@ const ScanLabPanel = () => {
     const numberField = (label: string, value: number, set: (v: number) => void, id: string, onEnter?: () => void) => (
         <label className="flex flex-col text-[10px] text-muted-foreground gap-0.5">
             {label}
-            <Input id={id} type="number" value={value} onChange={(e) => set(Number(e.target.value))} className="h-7 w-20 text-xs" disabled={!!busy}
+            <Input id={id} type="number" value={value} onChange={(e) => set(Number(e.target.value))} className="h-7 text-xs" style={{ width: rangeInputWidth(0, 99999) }} disabled={!!busy}
                 onKeyDown={onEnter ? (e) => { if (e.key === "Enter") { e.preventDefault(); onEnter(); } } : undefined} />
         </label>
     );
@@ -518,7 +574,6 @@ const ScanLabPanel = () => {
                 {numberField("pre-wait µs", applyPre, setApplyPre, "scanlab-apply-pre")}
                 {numberField("post-wait µs", applyPost, setApplyPost, "scanlab-apply-post")}
                 <Button size="sm" variant="kb-primary" onClick={() => handleApply(applyPre, applyPost)} disabled={!!busy}>Apply to keyboard</Button>
-                <Button size="sm" variant="secondary" onClick={() => handleApply(0, 0)} disabled={!!busy}>Back to turbo table</Button>
             </div>
             <p className="text-xs text-muted-foreground">Written to EEPROM on the connected half and pushed to the other half within half a second.</p>
         </div>
@@ -535,7 +590,7 @@ const ScanLabPanel = () => {
         periodUs !== anyPower.periodUs || idle.idleAfterMs !== anyPower.idleAfterMs || idle.idlePeriodMs !== anyPower.idlePeriodMs ||
         idle.deepAfterS !== anyPower.deepAfterS || idle.deepPeriodMs !== anyPower.deepPeriodMs);
     const onBoard = anyPower
-        ? `On board: period ${anyPower.periodUs === 0 ? "unpaced" : `${anyPower.periodUs} µs`} · idle ${anyPower.idleAfterMs === 0 ? "off" : `${anyPower.idlePeriodMs} ms after ${fmtMs(anyPower.idleAfterMs)}`} · deep idle ${anyPower.deepAfterS === 0 ? "off" : `${anyPower.deepPeriodMs} ms after ${anyPower.deepAfterS} s`}`
+        ? `On board: period ${anyPower.periodUs === 0 ? "unpaced" : `${anyPower.periodUs} µs`} · idle ${anyPower.idleAfterMs === 0 ? "off" : `${anyPower.idlePeriodMs} ms after ${anyPower.idleAfterMs} ms`} · deep idle ${anyPower.deepAfterS === 0 ? "off" : `${anyPower.deepPeriodMs} ms after ${toDisplay(anyPower.deepAfterS, MS_PER_STORED_SECOND)} ms`}`
         : null;
 
     const powerSection = (
@@ -605,7 +660,8 @@ const ScanLabPanel = () => {
                             {numberField(developerSettingsCopy.id_scan_idle_period_ms.label, idle.idlePeriodMs, setIdleField("idlePeriodMs"), "scanlab-idle-period", handleApplyPacing)}
                         </div>
                         <div className="flex items-end gap-2">
-                            {numberField(developerSettingsCopy.id_scan_deep_after_s.label, idle.deepAfterS, setIdleField("deepAfterS"), "scanlab-deep-after", handleApplyPacing)}
+                            <SecondsAsMsField label={developerSettingsCopy.id_scan_deep_after_s.label} seconds={idle.deepAfterS} setSeconds={setIdleField("deepAfterS")}
+                                id="scanlab-deep-after" disabled={!!busy} onEnter={handleApplyPacing} />
                             {numberField(developerSettingsCopy.id_scan_deep_period_ms.label, idle.deepPeriodMs, setIdleField("deepPeriodMs"), "scanlab-deep-period", handleApplyPacing)}
                         </div>
                     </div>
@@ -673,10 +729,9 @@ const ScanLabPanel = () => {
     if (isHorizontal) {
         return (
             <div className="flex flex-row gap-4 items-start flex-wrap content-start">
-                <div className="flex flex-col gap-2 min-w-0 w-full max-w-[520px]">{statusCards}{feedback}{powerSection}{applySection}{firmwareSection}</div>
+                <div className="flex flex-col gap-2 min-w-0 w-full max-w-[520px]">{statusCards}{feedback}{debounceSection}{powerSection}{applySection}{firmwareSection}</div>
                 <div className="min-w-0 w-full max-w-[520px]">{probeSection}</div>
                 <div className="min-w-0 w-full max-w-[520px]">{sweepSection}</div>
-                <div className="min-w-0 w-full max-w-[520px]"><DeveloperTuningSection /></div>
             </div>
         );
     }
@@ -685,19 +740,52 @@ const ScanLabPanel = () => {
         <section className="flex flex-col">
             <div className="flex flex-col gap-5 pb-4">
                 <DescriptionBlock>
-                    Measure how long the sense lines take to settle and recover, sweep the scan timing to find where reads go wrong, then apply explicit pre- and post-wait to the keyboard.
+                    Measure how long the sense lines take to settle and recover, sweep the scan timing to find where reads go wrong, then apply the pre- and post-wait to the keyboard.
                 </DescriptionBlock>
                 {statusCards}
                 {feedback}
+                {debounceSection}
                 {powerSection}
                 {probeSection}
                 {sweepSection}
                 {applySection}
                 {firmwareSection}
-                <DeveloperTuningSection />
             </div>
         </section>
     );
 };
 
 export default ScanLabPanel;
+
+/**
+ * Deep idle's start, which the firmware stores in whole seconds, shown and typed
+ * in ms like the other idle timings. Each keystroke sets the rounded seconds (so
+ * Apply uses it); leaving the field shows the stored value, with a note when a
+ * typed value wasn't a whole second.
+ */
+export function SecondsAsMsField({ label, seconds, setSeconds, id, disabled, onEnter }: {
+    label: string; seconds: number; setSeconds: (seconds: number) => void; id: string; disabled?: boolean; onEnter?: () => void;
+}) {
+    const [draft, setDraft] = useState<string | null>(null);
+    const [note, setNote] = useState<string | null>(null);
+    return (
+        <label className="flex flex-col text-[10px] text-muted-foreground gap-0.5">
+            {label}
+            <Input id={id} type="number" min={0} step={MS_PER_STORED_SECOND} className="h-7 text-xs" style={{ width: rangeInputWidth(0, 7200000) }} disabled={disabled}
+                value={draft ?? String(toDisplay(seconds, MS_PER_STORED_SECOND))}
+                onChange={(e) => {
+                    setDraft(e.target.value);
+                    setNote(null);
+                    const ms = Number(e.target.value);
+                    if (e.target.value.trim() && Number.isFinite(ms) && ms >= 0) setSeconds(fromDisplay(ms, MS_PER_STORED_SECOND));
+                }}
+                onBlur={() => {
+                    const ms = Number(draft);
+                    if (draft !== null && draft.trim() && Number.isFinite(ms) && !storesExactly(ms, MS_PER_STORED_SECOND)) setNote(roundedNote(fromDisplay(ms, MS_PER_STORED_SECOND), MS_PER_STORED_SECOND));
+                    setDraft(null);
+                }}
+                onKeyDown={onEnter ? (e) => { if (e.key === "Enter") { e.preventDefault(); e.currentTarget.blur(); onEnter(); } } : undefined} />
+            {note && <span data-scanlab-rounded>{note}</span>}
+        </label>
+    );
+}

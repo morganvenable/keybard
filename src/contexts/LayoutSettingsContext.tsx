@@ -1,8 +1,13 @@
 import React, { createContext, useContext, useState, useEffect, useCallback, useRef, ReactNode, useMemo } from "react";
+import { ALTGR_LEGENDS_SETTING, DEFAULT_ALTGR_LEGENDS, DEFAULT_SHIFTED_LEGENDS, SHIFTED_LEGENDS_SETTING } from "@/lib/shiftedLegends";
+import { altgrLegendsFromSearch, keyLegendsFromSearch } from "@/lib/deepLinks";
+import { LAYOUTS } from "@/components/Keyboards/layouts";
+import { DEFAULT_KEY_LEGENDS, INTERNATIONAL_SETTING, resolveKeyLegendsLayout } from "@/lib/keyLegendsSetting";
+import { AUTO_LAYOUT, detectBrowserLayout, resolveKeyLegends, useOverlayLayout, type BrowserLayout, type KeyLegendsStatus } from "@/lib/autoLegends";
 import { MAX_FINGER_CLUSTER_SQUEEZE_U } from "@/constants/keyboard-visuals";
 import { useOptionalSettings } from "@/contexts/SettingsContext";
 import {
-    DEFAULT_KEY_SIZE, DEFAULT_PANEL_POSITION, isKeySizePreference, isPanelPositionPreference,
+    DEFAULT_KEY_SIZE, DEFAULT_PANEL_POSITION, panelPositionFromSearch, isKeySizePreference, isPanelPositionPreference,
     KEY_SIZE_SETTING, PANEL_POSITION_SETTING,
 } from "@/lib/appearance-settings";
 import { autoKeySizeForWidth } from "@/lib/pickerShape";
@@ -23,7 +28,17 @@ interface MeasuredDimensions {
 }
 
 interface LayoutSettingsContextType {
+    /** The layout the keys show: the chosen one, or for Automatic the one the computer is using (US when unknown). */
     internationalLayout: string;
+    /** Settings > Key legends as chosen: "auto" (Automatic) or a layout id. */
+    keyLegendsChoice: string;
+    /** Where the shown layout came from, with a plain sentence for Settings. */
+    keyLegendsStatus: KeyLegendsStatus;
+    /** Digit and punctuation keys also show their shifted symbol (Settings > Appearance; on when absent). */
+    showShiftedLegends?: boolean;
+    /** Also show what AltGr types as a third legend (Settings > Appearance; off when absent). */
+    showAltGrLegends?: boolean;
+    /** Choose Key legends: "auto" or a layout id. */
     setInternationalLayout: (layout: string) => void;
     keyVariant: KeyVariant;
     setKeyVariant: (variant: KeyVariant) => void;
@@ -49,7 +64,12 @@ interface LayoutSettingsContextType {
 const LayoutSettingsContext = createContext<LayoutSettingsContextType | undefined>(undefined);
 
 export const LayoutSettingsProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
-    const [internationalLayout, setInternationalLayout] = useState<string>("us");
+    // ?keyLegends=german opens with that Key legends layout (review links; not saved) until a layout is chosen.
+    const layoutLink = useRef<string | null>((() => {
+        const fromLink = typeof window === "undefined" ? null : keyLegendsFromSearch(window.location.search);
+        return fromLink && LAYOUTS[fromLink] ? fromLink : null;
+    })());
+    const [keyLegendsChoice, setKeyLegendsChoice] = useState<string>(layoutLink.current ?? DEFAULT_KEY_LEGENDS);
     const [keyVariant, setKeyVariantState] = useState<KeyVariant>("default");
     const [layoutMode, setLayoutModeState] = useState<LayoutMode>("sidebar");
     const [isAutoLayoutMode, setIsAutoLayoutModeState] = useState<boolean>(true);
@@ -67,6 +87,62 @@ export const LayoutSettingsProvider: React.FC<{ children: ReactNode }> = ({ chil
     const updateSetting = settings?.updateSetting;
     const storedKeySize = settings?.isLoaded ? settings.getSetting(KEY_SIZE_SETTING, DEFAULT_KEY_SIZE) : null;
     const storedPanelPosition = settings?.isLoaded ? settings.getSetting(PANEL_POSITION_SETTING, DEFAULT_PANEL_POSITION) : null;
+    // Key legends (International keyboards) is stored: it is read once settings load, and the picker and
+    // Settings write it back, so a German user stays German after a reload.
+    const storedLayout = settings?.isLoaded ? resolveKeyLegendsLayout(settings.getSetting(INTERNATIONAL_SETTING, DEFAULT_KEY_LEGENDS)) : null;
+    useEffect(() => {
+        if (storedLayout && !layoutLink.current) setKeyLegendsChoice(storedLayout);
+    }, [storedLayout]);
+    const setInternationalLayout = useCallback((layout: string) => {
+        layoutLink.current = null;
+        setKeyLegendsChoice(layout);
+        updateSetting?.(INTERNATIONAL_SETTING, layout);
+    }, [updateSetting]);
+
+    // Automatic: a connected Keybard Overlay says which layout the computer is using; without one, the
+    // browser's keyboard map. That is read again only when it may have changed: the window comes back into
+    // focus, or a modifier is released (Windows and most desktops switch layouts with modifier shortcuts).
+    const overlayLayout = useOverlayLayout();
+    const [browserLayout, setBrowserLayout] = useState<BrowserLayout | undefined>(undefined);
+    const following = keyLegendsChoice === AUTO_LAYOUT && !overlayLayout?.available;
+    useEffect(() => {
+        if (!following || typeof window === "undefined") return;
+        let alive = true, last = 0;
+        // An unsure match is a new object each read: keep the old one while it says the same.
+        const read = () => { void detectBrowserLayout().then((id) => { if (alive) setBrowserLayout((prev) => JSON.stringify(prev) === JSON.stringify(id) ? prev : id); }); };
+        const onKeyUp = (e: KeyboardEvent) => {
+            if (!["Shift", "Alt", "Control", "Meta", "OS"].includes(e.key)) return;
+            const now = Date.now();
+            if (now - last < 250) return;
+            last = now; read();
+        };
+        const onVisible = () => { if (document.visibilityState === "visible") read(); };
+        read();
+        window.addEventListener("focus", read);
+        window.addEventListener("keyup", onKeyUp, true);
+        document.addEventListener("visibilitychange", onVisible);
+        const keyboard = (navigator as Navigator & { keyboard?: EventTarget }).keyboard;
+        keyboard?.addEventListener?.("layoutchange", read);
+        return () => {
+            alive = false;
+            window.removeEventListener("focus", read);
+            window.removeEventListener("keyup", onKeyUp, true);
+            document.removeEventListener("visibilitychange", onVisible);
+            keyboard?.removeEventListener?.("layoutchange", read);
+        };
+    }, [following]);
+    const keyLegendsStatus = useMemo(() => resolveKeyLegends(keyLegendsChoice, overlayLayout, browserLayout), [keyLegendsChoice, overlayLayout, browserLayout]);
+    const internationalLayout = keyLegendsStatus.layoutId;
+    const showShiftedLegends = settings ? settings.getSetting(SHIFTED_LEGENDS_SETTING, DEFAULT_SHIFTED_LEGENDS) === true : DEFAULT_SHIFTED_LEGENDS;
+
+    // ?altgrLegends=on|off decides AltGr Symbols for this load only (review links; not saved).
+    // The link holds only until the setting is changed in Settings, so the toggle works on a linked load.
+    const storedAltGr = settings ? settings.getSetting(ALTGR_LEGENDS_SETTING, DEFAULT_ALTGR_LEGENDS) === true : DEFAULT_ALTGR_LEGENDS;
+    // The snapshot of the stored value is taken only once settings have loaded, so loading is not mistaken for a change.
+    const altgrLink = useRef<{ value: boolean | null; stored: boolean | null }>({ value: typeof window === "undefined" ? null : altgrLegendsFromSearch(window.location.search), stored: null });
+    if (altgrLink.current.stored === null && (!settings || settings.isLoaded)) altgrLink.current.stored = storedAltGr;
+    if (altgrLink.current.value !== null && altgrLink.current.stored !== null && altgrLink.current.stored !== storedAltGr) altgrLink.current.value = null;
+    const showAltGrLegends = altgrLink.current.value ?? storedAltGr;
 
     useEffect(() => {
         if (!isKeySizePreference(storedKeySize)) return;
@@ -78,15 +154,23 @@ export const LayoutSettingsProvider: React.FC<{ children: ReactNode }> = ({ chil
         }
     }, [storedKeySize]);
 
+    // ?panelPosition=bottombar|sidebar puts the panel there for this load only (review links; not saved).
+    // It holds until Panel position is changed in Settings.
+    const positionLink = useRef<{ value: "sidebar" | "bottombar" | null; stored: unknown }>({ value: typeof window === "undefined" ? null : panelPositionFromSearch(window.location.search), stored: undefined });
+    if (positionLink.current.stored === undefined && storedPanelPosition !== null) positionLink.current.stored = storedPanelPosition;
+    if (positionLink.current.value && positionLink.current.stored !== undefined && positionLink.current.stored !== storedPanelPosition) positionLink.current.value = null;
+    const linkedPosition = positionLink.current.value;
+    const wantedPosition = linkedPosition ?? storedPanelPosition;
+
     useEffect(() => {
-        if (!isPanelPositionPreference(storedPanelPosition)) return;
-        if (storedPanelPosition === "auto") {
+        if (!isPanelPositionPreference(wantedPosition)) return;
+        if (wantedPosition === "auto") {
             setIsAutoLayoutModeState(true);
         } else {
-            setManualLayoutMode(storedPanelPosition);
+            setManualLayoutMode(wantedPosition);
             setIsAutoLayoutModeState(false);
         }
-    }, [storedPanelPosition]);
+    }, [wantedPosition]);
 
     // Use refs to track current values without triggering re-renders during calculation
     const measuredDimensionsRef = useRef<MeasuredDimensions | null>(null);
@@ -224,6 +308,10 @@ export const LayoutSettingsProvider: React.FC<{ children: ReactNode }> = ({ chil
     return (
         <LayoutSettingsContext.Provider value={{
             internationalLayout,
+            keyLegendsChoice,
+            keyLegendsStatus,
+            showShiftedLegends,
+            showAltGrLegends,
             setInternationalLayout,
             keyVariant,
             setKeyVariant,
@@ -246,6 +334,9 @@ export const LayoutSettingsProvider: React.FC<{ children: ReactNode }> = ({ chil
         </LayoutSettingsContext.Provider>
     );
 };
+
+/** For code that only has work to do when the settings exist (the Overlay sync), so it can sit outside a provider in tests. */
+export const useOptionalLayoutSettings = () => useContext(LayoutSettingsContext);
 
 export const useLayoutSettings = () => {
     const context = useContext(LayoutSettingsContext);

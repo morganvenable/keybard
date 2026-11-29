@@ -9,12 +9,93 @@
  *   combos named (DEMO_COMBO_NAMES).
  * - ?theme=light|dark forces the theme for this load only.
  * - ?edit=combo:N | tapdance:N | macro:N opens that editor once a layout is loaded.
+ * - ?fakeBoard connects to a simulated Svalboard (src/dev/fake-board) as if it
+ *   were plugged in, firmware with combo names; ?fakeBoard=old simulates
+ *   firmware without them; ?fakeBoard=nopause simulates firmware that can't
+ *   pause typing for the matrix tester; ?fakeBoard=turbo6 is this firmware
+ *   on a board that ran turbo 6 with both scan waits at 0 before updating
+ *   (its migration lands on 15 / 15 µs; it starts fresh on every load);
+ *   ?fakeBoard=touchpad is this firmware with an Azoteq touchpad on each half,
+ *   in touchpad mode as Windows and Linux have it (?fakeBoard=touchpad-os too);
+ *   ?fakeBoard=touchpad-gestures the same board on built-in gestures, as on a
+ *   Mac (the computer never asks for touchpad mode); ?fakeBoard=touchpad-434
+ *   v4.3.4's firmware in touchpad mode (the touch page only: no fingers page,
+ *   palm rejection or touchpad mode setting).
+ *   ?fakeBoard=pointing is this board with a PMW3389 trackball on the left half and
+ *   the touchpad (built-in gestures) on the right: the Pointing Devices panel with a card of each.
+ *   ?fakeBoard=pointing-os is the same board on a computer that drives the touchpad
+ *   (Windows or Linux in Automatic): the touchpad card grays its speed and Scroll Mode.
+ *   ?fakeBoard=two-balls is a PMW3389 trackball on each half, ?fakeBoard=ball-trackpoint
+ *   a trackball on the left and a TrackPoint on the right, and ?fakeBoard=no-module this
+ *   firmware with no pointing module on either half: each is a layout of the Pointing
+ *   Devices panel to review.
+ *   ?fakeBoard=legends is this firmware with a few digit and punctuation keys
+ *   wrapped in a modifier, a mod-tap and a layer-tap, some in combos (the
+ *   shifted-legends checks, LEGEND_SEED_KEYS in seed.ts; fresh on every load).
+ *   ?fakeBoard=altrepeat is this firmware with one Alt-Repeat entry, to review the
+ *   Alt-Repeat panel with an entry (under the rail's More; fresh on every load).
+ *   ?fakeBoard=leader0 is firmware from before x4.3.3 whose settings reset
+ *   stored a leader timeout of 0 (fresh on every load).
+ *   Its settings stay in this browser across reloads (except turbo6 and leader0).
+ * - ?keyLegends=german opens with that layout chosen for Key legends (any layout id in
+ *   Keyboards/layouts.ts), and ?altgrLegends=on|off sets AltGr Symbols, for this load only.
+ * - ?tester opens the matrix tester once a board is connected or a layout loaded.
+ * - ?panel=scanlab opens the Scan Lab once a board is connected (PointingDeepLink.tsx,
+ *   with ?panel=settings and the old panel names); ?panel=pointing opens the
+ *   Pointing Devices panel, the keys you assign; ?panel=keyboard opens
+ *   Standard Keys. ?panel=pointing-settings is the same panel, and
+ *   ?panel=pointing-automouse the same, scrolled to AutoMouse (old name: pointing-advanced). ?panel=firmware and
+ *   ?panel=backups open Settings at that card. ?tune=touchpad and ?tune=trackball open
+ *   that tuner modal over the panel the link lands on (?panel=pointing,
+ *   ?panel=hardware for Settings > Hardware); ?panelPosition=bottombar shows the
+ *   tray for this load.
  */
 import type { ResolvedTheme } from "@/lib/theme";
 
 export const DEMO_PARAM = "demo";
 export const THEME_PARAM = "theme";
 export const EDIT_PARAM = "edit";
+export const FAKE_BOARD_PARAM = "fakeBoard";
+export const TESTER_PARAM = "tester";
+
+export const KEY_LEGENDS_PARAM = "keyLegends";
+export const ALTGR_LEGENDS_PARAM = "altgrLegends";
+export const PICKER_ALTGR_PARAM = "pickerAltGr";
+
+/** ?pickerAltGr=on opens the picker with its AltGr button active (review links; the button is shown only on a layout with AltGr data). */
+export function pickerAltGrFromSearch(search: string): boolean {
+    const value = param(search, PICKER_ALTGR_PARAM)?.trim().toLowerCase();
+    return value === "on" || value === "1" || value === "true";
+}
+
+
+/** ?keyLegends=<layout id>, lower-cased; absent is null (the caller checks it names a layout). */
+export function keyLegendsFromSearch(search: string): string | null {
+    const value = param(search, KEY_LEGENDS_PARAM)?.trim().toLowerCase();
+    return value ? value : null;
+}
+
+/** ?altgrLegends=on|1|true is true, off|0|false is false; anything else or absent is null. */
+export function altgrLegendsFromSearch(search: string): boolean | null {
+    const value = param(search, ALTGR_LEGENDS_PARAM)?.trim().toLowerCase();
+    if (value === "on" || value === "1" || value === "true") return true;
+    if (value === "off" || value === "0" || value === "false") return false;
+    return null;
+}
+
+export const MORE_KEYS_PARAM = "moreKeys";
+export const ANY_KEY_PARAM = "anyKey";
+
+/** ?moreKeys opens every More keys group (or only ?moreKeys=special, mouse...), for this load only. */
+export function moreKeysOpenFromSearch(search: string, category: string): boolean {
+    const value = param(search, MORE_KEYS_PARAM)?.trim().toLowerCase();
+    return value !== undefined && value !== null && (value === "" || value === "1" || value === "on" || value === category);
+}
+
+/** ?anyKey opens the Custom keycode dialog once a key is selected (review links). */
+export function anyKeyFromSearch(search: string): boolean {
+    return param(search, ANY_KEY_PARAM) !== null;
+}
 
 export type DemoChoice = "qwerty" | "combos";
 
@@ -37,6 +118,25 @@ export function demoFromSearch(search: string): DemoChoice | null {
 export function themeFromSearch(search: string): ResolvedTheme | null {
     const value = param(search, THEME_PARAM)?.trim().toLowerCase();
     return value === "light" || value === "dark" ? value : null;
+}
+
+/**
+ * "combo-names": this firmware (combo names, typing pause); "old": firmware
+ * without combo names; "no-pause": firmware that can't pause typing.
+ */
+export type FakeBoardChoice = "combo-names" | "old" | "no-pause" | "turbo6" | "leader0" | "touchpad" | "touchpad-gestures" | "touchpad-434" | "pointing" | "pointing-os" | "two-balls" | "ball-trackpoint" | "no-module" | "unread" | "legends" | "altrepeat";
+
+/** ?fakeBoard (any value but "old" or "nopause") is the simulated board with combo names; absent is null. */
+export function fakeBoardFromSearch(search: string): FakeBoardChoice | null {
+    const value = param(search, FAKE_BOARD_PARAM);
+    if (value === null) return null;
+    const v = value.trim().toLowerCase();
+    return v === "old" ? "old" : v === "nopause" || v === "no-pause" ? "no-pause" : v === "turbo6" ? "turbo6" : v === "leader0" ? "leader0" : v === "touchpad" || v === "touchpad-os" ? "touchpad" : v === "touchpad-gestures" ? "touchpad-gestures" : v === "touchpad-434" ? "touchpad-434" : v === "pointing" ? "pointing" : v === "pointing-os" ? "pointing-os" : v === "two-balls" ? "two-balls" : v === "ball-trackpoint" ? "ball-trackpoint" : v === "no-module" ? "no-module" : v === "unread" ? "unread" : v === "legends" ? "legends" : v === "altrepeat" ? "altrepeat" : "combo-names";
+}
+
+/** ?tester: open the matrix tester on start. */
+export function testerFromSearch(search: string): boolean {
+    return param(search, TESTER_PARAM) !== null;
 }
 
 export type EditKind = "combo" | "tapdance" | "macro";
@@ -125,8 +225,37 @@ export function claimEditStart(): boolean {
     return true;
 }
 
+let testerStarted = false;
+/** The ?tester open happens once per page load. */
+export function claimTesterStart(): boolean {
+    if (testerStarted) return false;
+    testerStarted = true;
+    return true;
+}
+
+let fakeBoardStarted = false;
+/** The ?fakeBoard connect happens once per page load, not again after a disconnect. */
+export function claimFakeBoardStart(): boolean {
+    if (fakeBoardStarted) return false;
+    fakeBoardStarted = true;
+    return true;
+}
+
 /** Tests only: forget that this load already used its deep links. */
 export function resetDeepLinksForTests() {
     demoStarted = false;
     editStarted = false;
+    fakeBoardStarted = false;
+    testerStarted = false;
+}
+
+/** ?tune=touchpad or trackball: open that tuner modal over the panel the link lands on (with ?panel=settings, ?panel=pointing or ?panel=hardware). */
+export function tuneKindFromSearch(search: string): "touchpad" | "trackball" | null {
+    const v = param(search, "tune")?.trim().toLowerCase();
+    return v === "touchpad" || v === "trackball" ? v : null;
+}
+
+/** ?tune=touchpad: open the Tune touchpad modal. */
+export function tuneFromSearch(search: string): boolean {
+    return tuneKindFromSearch(search) === "touchpad";
 }

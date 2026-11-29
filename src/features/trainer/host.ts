@@ -3,29 +3,49 @@ import type { KeyboardInfo } from '@/types/keyboard.types';
 import type { Preferences } from './core';
 import { appStorage } from '@/utils/app-storage';
 import { PARANOID } from '@/lib/paranoid';
+import type { OsLayout } from '@/lib/autoLegends';
 
 // The Keybard Overlay app serves its own copy of Keybard and the host API on this port.
 // Any other copy (keybard.svalboard.com) calls it directly on loopback, which
 // the host allows for that origin. Probing loopback can show a browser
 // permission prompt, so hosted pages only connect after the user asks to.
 export const HOST_ORIGIN = (import.meta.env.VITE_KEYBARD_HOST_ORIGIN as string | undefined) || 'http://127.0.0.1:5178';
+/** How often a background copy looks for the Overlay or a restarted one. */
+export const HOST_SLOW_POLL_MS = 2000;
+/** The Overlay holds a /api/host/layout request this long (LAYOUT_WAIT_S) before answering with no change. */
+const HOST_LAYOUT_WAIT_MS = 10000;
 const REMOTE_KEY = 'keybard-host-remote';
+const CONNECT_EVENT = 'keybard-host-connect';
 const servedByHost = () => typeof document !== 'undefined' && document.documentElement.dataset.keybardHost === 'true';
 function rememberedRemote() { try { return appStorage.getItem(REMOTE_KEY) === '1'; } catch { return false; } }
-export interface HostConfig extends Preferences { highlightPressed: boolean; manualDefault: number; capitalAlphas?: boolean; adaptiveContrast?: boolean }
+export interface HostConfig extends Preferences { highlightPressed: boolean; manualDefault: number; capitalAlphas?: boolean; adaptiveContrast?: boolean;
+    /** Keybard's Settings > General > Shifted Key Symbols and AltGr Symbols, which Keybard sends (like layoutId). */
+    shiftedLegends?: boolean; altgrLegends?: boolean }
 export interface HostSnapshot {
-    modifiers?: { shift: boolean; capsLock: boolean } | null;
+    modifiers?: { shift: boolean; capsLock: boolean; altgr?: boolean } | null;
+    /** false: the board's firmware (before x4.5) doesn't report held Shift/AltGr, so the Overlay asks the computer. */
+    modifiersFromBoard?: boolean | null;
     apiVersion: number; config: HostConfig; revision: number; layoutRevision: number;
     board: (KeyboardInfo & { trainerLabels: Record<string, string> }) | null;
     selectedDevice: string | null; status: string; devices: { id: string; name: string; serial: string }[];
     active: number; default: number | null; valid: boolean; pressed: number[];
     practiceHidden: number[]; practiceTarget: number | null;
     matrixAvailable: boolean | null; visible: boolean; session: string;
+    /** The keyboard layout of the window in front, for Key legends: Automatic. Older Overlays don't send it. */
+    osLayout?: OsLayout;
 }
 /** The host's release and the Keybard it bundles. Hosts before vLaunch2 don't report them: 'unknown'. */
-export interface HostBuild { version: string; keybardCommit: string | null }
+export interface HostBuild { version: string; keybardCommit: string | null; testBuild?: boolean }
 declare global { interface Window { __keybardNativeState?: boolean } }
-export function useHost() {
+/**
+ * The Keybard Overlay's state and commands. overlay: this page draws the overlay (?hostOverlay),
+ * so its polls tell the Overlay app that the layer and held keys are on show and worth reading fast.
+ * background: the settings sync, which has no live display. It reads state once on connecting, then only
+ * every HOST_SLOW_POLL_MS and only while the tab is visible (it also notices an Overlay that starts later).
+ * While the Overlay reads the computer's keyboard layout, it also waits on /api/host/layout, which the
+ * Overlay answers at a layout switch, so Key legends: Automatic follows at once. Nothing while hidden.
+ */
+export function useHost({ overlay = false, background = false }: { overlay?: boolean; background?: boolean } = {}) {
     const [state, setState] = useState<HostSnapshot | null>(null);
     const [error, setError] = useState('');
     const token = useRef('');
@@ -45,7 +65,7 @@ export function useHost() {
         const data = await r.json();
         if (data.apiVersion !== 1) return false;
         token.current = data.token;
-        setBuild({ version: typeof data.version === 'string' ? data.version : 'unknown', keybardCommit: typeof data.keybardCommit === 'string' ? data.keybardCommit : null });
+        setBuild({ version: typeof data.version === 'string' ? data.version : 'unknown', keybardCommit: typeof data.keybardCommit === 'string' ? data.keybardCommit : null, testBuild: data.testBuild === true });
         return true;
     }, [base]);
     /**
@@ -64,34 +84,98 @@ export function useHost() {
         let alive = true, timer: ReturnType<typeof setTimeout>;
         const abort = new AbortController();
         let lastReceived = Date.now();
-        const watchdog = setInterval(() => { if (current.current && Date.now() - lastReceived > 1200) { current.current = null; setState(null); setError('Connection to the overlay app is stale. The preview is paused.'); } }, 200);
-        function receive(data: HostSnapshot) {
+        // The layoutRevision whose board this page holds; null: none yet, or forgotten. The Overlay
+        // sends the board only when its layout changed, so the page asks for it whenever it lacks it.
+        let knownLayout: number | null = null;
+        let fetching = false;
+        const watchdog = background ? undefined : setInterval(() => {
+            if (current.current && Date.now() - lastReceived > 1200) {
+                // The Overlay app's own window logs this line: a paused Overlay, a stalled app or a sleep.
+                console.warn(`Keybard Overlay: no update for ${Date.now() - lastReceived} ms; the preview is paused`);
+                current.current = null; knownLayout = null; setState(null); setError('Connection to the overlay app is stale. The preview is paused.');
+            }
+        }, 200);
+        /** full: the answer to a request that named another layout, so its board (even null: no board) is the current one. */
+        function receive(data: HostSnapshot, full = false) {
             if (!alive || data.apiVersion !== 1) return;
             lastReceived = Date.now();
             setError(''); // updates are arriving again
             if (current.current?.session !== data.session) current.current = null;
+            if (!current.current) knownLayout = null;
             if (current.current && data.revision < current.current.revision) { data.revision = current.current.revision; data.config = current.current.config; }
-            if (data.layoutRevision === current.current?.layoutRevision && !data.board) data.board = current.current.board;
+            if (data.layoutRevision === current.current?.layoutRevision && !data.board && knownLayout === data.layoutRevision) data.board = current.current.board;
+            if (data.board || full) knownLayout = data.layoutRevision;
             current.current = data; setState(data);
+            // A state event without the board, after the page forgot it (the watchdog above, a new
+            // session): ask for the whole state, or the overlay stays empty until the layout changes.
+            if (native && knownLayout !== data.layoutRevision && !fetching) void poll();
         }
         const native = !!window.__keybardNativeState;
+        const hidden = () => typeof document !== 'undefined' && document.visibilityState === 'hidden';
         const onState = (event: Event) => receive((event as CustomEvent<HostSnapshot>).detail);
-        const onHeartbeat = () => { lastReceived = Date.now(); if (!current.current) void poll(); };
+        const onHeartbeat = () => { lastReceived = Date.now(); if (!current.current && !fetching) void poll(); };
         if (native) {
             window.addEventListener('keybard-host-state', onState);
             window.addEventListener('keybard-host-heartbeat', onHeartbeat);
         }
         async function poll() {
+            fetching = true;
+            const asked = knownLayout ?? -1;
             try {
-                const r = await fetch(`${base}/api/host/state?layout=${current.current?.layoutRevision ?? -1}`, { signal: AbortSignal.any([abort.signal, AbortSignal.timeout(1200)]), cache: 'no-store' });
+                const r = await fetch(`${base}/api/host/state?layout=${asked}${overlay ? '&overlay=1' : ''}`, { signal: AbortSignal.any([abort.signal, AbortSignal.timeout(1200)]), cache: 'no-store' });
                 if (!r.ok) throw new Error('Connection to the overlay app lost');
-                receive(await r.json() as HostSnapshot);
+                const data = await r.json() as HostSnapshot;
+                fetching = false;
+                receive(data, data.layoutRevision !== asked);
             } catch {
-                if (alive) { current.current = null; setState(null); setError('Connection to the overlay app lost. The preview is paused.'); }
+                fetching = false;
+                if (alive) { current.current = null; knownLayout = null; setState(null); setError('Connection to the overlay app lost. The preview is paused.'); }
             }
             if (alive && !native) timer = setTimeout(poll, 80);
         }
+        /** Background copy: one look now, then one every HOST_SLOW_POLL_MS; nothing at all while the tab is hidden. */
+        async function slowTick() {
+            clearTimeout(timer);
+            if (!alive || hidden()) return; // visibilitychange restarts it
+            try {
+                if (!current.current && !await bootstrap(abort.signal)) throw new Error('not an overlay');
+                if (!alive) return;
+                if (!local) { try { appStorage.setItem(REMOTE_KEY, '1'); } catch { /* storage unavailable */ } }
+                const asked = knownLayout ?? -1;
+                const r = await fetch(`${base}/api/host/state?layout=${asked}`, { signal: AbortSignal.any([abort.signal, AbortSignal.timeout(1200)]), cache: 'no-store' });
+                if (!r.ok) throw new Error('Connection to the overlay app lost');
+                const data = await r.json() as HostSnapshot;
+                receive(data, data.layoutRevision !== asked);
+                void watchLayout();
+            } catch {
+                if (alive && current.current) { current.current = null; knownLayout = null; setState(null); }
+            }
+            if (alive && !native && !hidden()) timer = setTimeout(slowTick, HOST_SLOW_POLL_MS);
+        }
+        /** Background copy: wait on the Overlay's layout long poll while it reads the layout and the tab is visible. */
+        let watching = false, watchAbort: AbortController | undefined;
+        async function watchLayout() {
+            if (watching) return;
+            watching = true; watchAbort = new AbortController();
+            const signal = AbortSignal.any([abort.signal, watchAbort.signal]);
+            try {
+                while (alive && !hidden() && current.current?.osLayout?.available) {
+                    const known = current.current.osLayout.id ?? '';
+                    const r = await fetch(`${base}/api/host/layout?known=${encodeURIComponent(known)}`, { signal: AbortSignal.any([signal, AbortSignal.timeout(HOST_LAYOUT_WAIT_MS + 5000)]), cache: 'no-store' });
+                    if (!r.ok) break; // the slow poll starts it again
+                    const { osLayout } = await r.json() as { osLayout?: OsLayout };
+                    const now = current.current;
+                    if (!alive || !now || !osLayout) break;
+                    if (JSON.stringify(osLayout) === JSON.stringify(now.osLayout)) continue;
+                    receive({ ...now, osLayout });
+                }
+            } catch { /* hidden, closed, or timed out: the slow poll starts it again */ }
+            watching = false;
+        }
+        const onVisible = () => { if (!hidden()) void slowTick(); else { clearTimeout(timer); watchAbort?.abort(); } };
+        if (background && !native) document.addEventListener('visibilitychange', onVisible);
         void (async () => {
+            if (background && !native) { void slowTick(); return; }
             try {
                 if (!await bootstrap(abort.signal) || !alive) return;
                 if (!local) { try { appStorage.setItem(REMOTE_KEY, '1'); } catch { /* storage unavailable */ } }
@@ -101,17 +185,25 @@ export function useHost() {
                 if (alive && asked.current) setError(`Could not reach the overlay app at ${HOST_ORIGIN}. Start Keybard Overlay, allow this site to access apps on your device if the browser asks, then try again.`);
             }
         })();
-        return () => { alive = false; clearTimeout(timer); clearInterval(watchdog); abort.abort(); window.removeEventListener('keybard-host-state', onState); window.removeEventListener('keybard-host-heartbeat', onHeartbeat); };
-    }, [attempt, base, local, bootstrap]);
+        return () => { alive = false; clearTimeout(timer); clearInterval(watchdog); abort.abort(); document.removeEventListener('visibilitychange', onVisible); window.removeEventListener('keybard-host-state', onState); window.removeEventListener('keybard-host-heartbeat', onHeartbeat); };
+    }, [attempt, base, local, bootstrap, overlay, background]);
     /** Connect a hosted Keybard page to a running Keybard Overlay (user-initiated). */
-    const connect = useCallback(() => { if (PARANOID) return; asked.current = true; setError(''); setAttempt(n => n + 1); }, []);
+    const connect = useCallback(() => { if (PARANOID) return; asked.current = true; setError(''); setAttempt(n => n + 1); window.dispatchEvent(new Event(CONNECT_EVENT)); }, []);
+    // Another copy of this hook (the settings sync) joins once the user connects from the Overlay dialog,
+    // also when it tried before and found no overlay running (a remembered connection at page load).
+    useEffect(() => {
+        if (PARANOID) return;
+        const join = () => { if (!current.current) setAttempt(n => n + 1); };
+        window.addEventListener(CONNECT_EVENT, join);
+        return () => window.removeEventListener(CONNECT_EVENT, join);
+    }, []);
     const command = useCallback(async (value: Record<string, unknown>) => {
         try {
             await post('/api/host/command', () => value); setError('');
         } catch (e) { setError(e instanceof Error ? e.message : 'The overlay app could not do that'); }
     }, [post]);
     const configure = useCallback(async (config: HostConfig | ((latest: HostConfig) => HostConfig)) => {
-        if (!current.current || busyRef.current) return false;
+        if (!current.current || busyRef.current) return null; // null: nothing was sent
         busyRef.current = true; setBusy(true);
         try {
             // The config and revision are read at send time: a retry after a host restart uses the new
@@ -128,6 +220,17 @@ export function useHost() {
         finally { busyRef.current = false; setBusy(false); }
     }, [post]);
     return { state, error, command, configure, busy, connect, local, build };
+}
+
+/**
+ * Where to reach the Keybard Overlay app when it is already in use: '' when it serves this
+ * Keybard, HOST_ORIGIN for a hosted page the user connected to it. null otherwise, so
+ * nothing probes loopback on its own.
+ */
+export function hostBaseInUse(): string | null {
+    const local = servedByHost() || (typeof window !== 'undefined' && !!window.__keybardNativeState);
+    if (local) return '';
+    return PARANOID || !rememberedRemote() ? null : HOST_ORIGIN;
 }
 
 const HOST_REFRESH_DELAY_MS = 500;

@@ -1,4 +1,5 @@
-import { useLayoutEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useState } from "react";
+import { keyLegendsOptions } from "@/lib/keyLegendsSetting";
 import { createPortal } from "react-dom";
 
 import QwertyKeyboard from "@/components/Keyboards/QwertyKeyboard";
@@ -20,7 +21,7 @@ import { usePickerTray } from "@/contexts/PickerTrayContext";
 import { trayKeyboardScale } from "@/lib/pickerShape";
 import { NUMPAD_COLUMNS, NUMPAD_GAP_PX, NUMPAD_VARIANT_PX, numpadCellSize, numpadVariantFor } from "@/lib/numpadFit";
 
-import { BUTTON_TO_KEYCODE_MAP, LAYOUTS } from "@/components/Keyboards/layouts";
+import { BUTTON_TO_KEYCODE_MAP } from "@/components/Keyboards/layouts";
 
 const getKeyCodeForButton = (keyboard: KeyboardInfo, button: string): string | undefined => {
     const k = BUTTON_TO_KEYCODE_MAP[button] || BUTTON_TO_KEYCODE_MAP[button.toLowerCase()];
@@ -32,12 +33,20 @@ const getKeyCodeForButton = (keyboard: KeyboardInfo, button: string): string | u
 
 import {
     Modifier,
+    type ModifierSide,
     modifierOptions,
     decomposeKeycode,
     getOsmKeycode,
     applyModifiers,
-    PLAIN_MODIFIER_KEYCODES
+    ALTGR_MODIFIERS,
+    ALTGR_SIDE,
+    pickerBinding,
 } from "@/utils/modifierUtils";
+import { hasAltGr } from "@/lib/shiftedLegends";
+import { pickerAltGrFromSearch } from "@/lib/deepLinks";
+import MoreKeysDisclosure from "@/layout/SecondarySidebar/components/MoreKeysDisclosure";
+import SpecialKeyGroup from "./SpecialKeysPanel/SpecialKeyGroup";
+import { LOCKING_KEYS } from "@/constants/special-key-groups";
 
 interface Props {
     isPicker?: boolean;
@@ -49,12 +58,25 @@ interface Props {
 }
 
 const BasicKeyboards = ({ isPicker, trayPortal = false }: Props) => {
-    const [activeModifiers, setActiveModifiers] = useState<Modifier[]>([]);
-    const [modifierSide, setModifierSide] = useModifierSide();
+    const [pickedModifiers, setActiveModifiers] = useState<Modifier[]>([]);
+    const [pickedSide, setModifierSide] = useModifierSide();
     const { assignKeycode, isBinding, selectedTarget } = useKeyBinding();
     const { keyboard } = useKeyboard();
     const { selectedLayer } = useLayer();
-    const { keyVariant, layoutMode, internationalLayout, setInternationalLayout } = useLayoutSettings();
+    const { keyVariant, layoutMode, internationalLayout, keyLegendsChoice, setInternationalLayout } = useLayoutSettings();
+    // AltGr is Right Alt: its own button, shown only when the layout has an AltGr level. While it is
+    // on, the picker shows each key's AltGr character and a click binds RALT(key); it is exclusive
+    // with the other modifiers and ignores the L/R side.
+    const [altGr, setAltGr] = useState(() => typeof window !== "undefined" && pickerAltGrFromSearch(window.location.search));
+    const { showAltGrLegends } = useLayoutSettings();
+    const altGrAvailable = hasAltGr(internationalLayout) && showAltGrLegends === true;
+    const altGrOn = altGr && altGrAvailable;
+    // A layout without AltGr data drops it, so coming back to German does not silently turn it on.
+    useEffect(() => {
+        if (!altGrAvailable) setAltGr(false);
+    }, [altGrAvailable]);
+    const activeModifiers: Modifier[] = altGrOn ? ALTGR_MODIFIERS : pickedModifiers;
+    const modifierSide: ModifierSide = altGrOn ? ALTGR_SIDE : pickedSide;
 
     const isHorizontal = layoutMode === "bottombar";
     const tray = usePickerTray();
@@ -100,9 +122,16 @@ const BasicKeyboards = ({ isPicker, trayPortal = false }: Props) => {
 
     const handleClearModifiers = () => {
         setActiveModifiers([]);
+        setAltGr(false);
+    };
+
+    const handleAltGrToggle = () => {
+        setActiveModifiers([]);
+        setAltGr((on) => !on);
     };
 
     const handleModifierToggle = (modifier: Modifier) => {
+        setAltGr(false);
         setActiveModifiers((prev) => {
             const next = prev.includes(modifier)
                 ? prev.filter((item) => item !== modifier)
@@ -112,21 +141,22 @@ const BasicKeyboards = ({ isPicker, trayPortal = false }: Props) => {
         });
     };
 
-    const handleKeyClick = (keycode: string) => {
+    const handleKeyClick = (keycode: string, shifted: ModifierSide | false = false) => {
         if (!isBinding || !keyboard) return;
 
         // Ensure we translate names like 'SV_...' to actual keycodes if needed
         const mappedKeycode = getKeyCodeForButton(keyboard, keycode) || keycode;
-        // Blank, Transparent and plain modifier keys are never modified
-        const isBlank = keycode === "KC_NO" || keycode === "KC_TRNS" || PLAIN_MODIFIER_KEYCODES.has(mappedKeycode);
-        const finalKeycode = isBlank ? mappedKeycode : applyModifiers(mappedKeycode, activeModifiers, false, modifierSide);
+        // The same builder the picker's drag uses, so a click and a drag write the identical keycode.
+        const finalKeycode = keycode === "KC_NO" || keycode === "KC_TRNS" ? mappedKeycode : pickerBinding(mappedKeycode, activeModifiers, modifierSide, shifted);
         assignKeycode(finalKeycode);
 
     };
 
-    const handleKeyboardInput = (button: string) => {
+    const handleKeyboardInput = (button: string, shifted: ModifierSide | false = false) => {
         if (!isBinding || !keyboard) return;
-        handleKeyClick(button);
+        // The picker's own Shift replaces AltGr.
+        if (altGrOn && (button === "{shiftleft}" || button === "{shiftright}")) setAltGr(false);
+        handleKeyClick(button, shifted);
     };
 
     const numpadKeys = [
@@ -244,29 +274,25 @@ const BasicKeyboards = ({ isPicker, trayPortal = false }: Props) => {
                     {/* Language selector at top */}
                     <select
                         className="border rounded text-[10px] text-slate-600 dark:text-neutral-300 py-0.5 px-1 border-gray-200 dark:border-neutral-500 bg-gray-50 dark:bg-neutral-800/60 !outline-none focus:border-gray-300 dark:focus:border-neutral-400 cursor-pointer w-full mb-1"
-                        value={internationalLayout}
+                        value={keyLegendsChoice}
                         onChange={(e) => setInternationalLayout(e.target.value)}
                         title="Keyboard layout"
                     >
-                        {Object.values(LAYOUTS).map((kb: any) => (
-                            <option key={kb.value} value={kb.value}>
-                                {kb.value.toUpperCase()}
-                            </option>
-                        ))}
+                        {keyLegendsOptions(keyLegendsChoice, internationalLayout, true).map((kb) => (<option key={kb.value} value={kb.value}>{kb.label}</option>))}
                     </select>
 
                     {/* Modifiers section */}
                     <div className="flex items-center justify-between gap-1">
                         <span className="text-[9px] font-bold text-slate-500 dark:text-neutral-400 uppercase">Modifiers</span>
-                        <ModifierSideToggle side={modifierSide} onChange={setModifierSide} compact />
+                        <ModifierSideToggle side={pickedSide} onChange={setModifierSide} compact />
                     </div>
                     <Button
                         type="button"
-                        variant={activeModifiers.length === 0 ? "default" : "secondary"}
+                        variant={pickedModifiers.length === 0 && !altGrOn ? "default" : "secondary"}
                         size="sm"
                         className={cn(
                             "rounded-md px-2 py-0.5 h-6 transition-all text-[10px] font-medium border-none w-full",
-                            activeModifiers.length === 0 ? "bg-kb-active text-kb-active-fg shadow-sm" : "bg-kb-gray-medium text-slate-700 dark:text-neutral-200 hover:bg-kb-surface dark:hover:bg-neutral-700"
+                            pickedModifiers.length === 0 && !altGrOn ? "bg-kb-active text-kb-active-fg shadow-sm" : "bg-kb-gray-medium text-slate-700 dark:text-neutral-200 hover:bg-kb-surface dark:hover:bg-neutral-700"
                         )}
                         onClick={handleClearModifiers}
                         title="Clear modifiers"
@@ -275,9 +301,9 @@ const BasicKeyboards = ({ isPicker, trayPortal = false }: Props) => {
                     </Button>
 
                     {/* Modifier choices stay in a compact row. */}
-                    <div className="grid grid-cols-4 gap-1">
+                    <div className={cn("grid gap-1", altGrAvailable ? "grid-cols-5" : "grid-cols-4")}>
                         {modifierOptions.map((modifier) => {
-                            const isActive = activeModifiers.includes(modifier);
+                            const isActive = pickedModifiers.includes(modifier);
                             return (
                                 <Button
                                     key={modifier}
@@ -295,6 +321,23 @@ const BasicKeyboards = ({ isPicker, trayPortal = false }: Props) => {
                                 </Button>
                             );
                         })}
+                        {altGrAvailable && (
+                            <Button
+                                type="button"
+                                variant={altGrOn ? "default" : "secondary"}
+                                size="sm"
+                                aria-pressed={altGrOn}
+                                data-altgr-button=""
+                                className={cn(
+                                    "rounded-md px-0.5 py-0.5 h-6 transition-all text-[11px] font-medium border-none",
+                                    altGrOn ? "bg-kb-active text-kb-active-fg shadow-sm" : "bg-kb-gray-medium text-slate-700 dark:text-neutral-200 hover:bg-kb-surface dark:hover:bg-neutral-700"
+                                )}
+                                onClick={handleAltGrToggle}
+                                title="AltGr (Right Alt)"
+                            >
+                                AltGr
+                            </Button>
+                        )}
                     </div>
 
                     {/* Four constructed keys: Standalone Modifier, Modifier, Mod-Tap, One-Shot */}
@@ -378,7 +421,7 @@ const BasicKeyboards = ({ isPicker, trayPortal = false }: Props) => {
 
                 {/* Fit the complete keyboard to the available panel column. */}
                 <div className="w-[520px] max-w-full min-w-0">
-                    <QwertyKeyboard onKeyPress={handleKeyboardInput} activeModifiers={activeModifiers} modifierSide={modifierSide} hideLanguageSelector disableTooltip={true} />
+                    <QwertyKeyboard onKeyPress={handleKeyboardInput} activeModifiers={activeModifiers} modifierSide={modifierSide} altGr={altGrOn} hideLanguageSelector disableTooltip={true} />
                 </div>
 
                 {/* Blank/Transparent keys */}
@@ -469,6 +512,11 @@ const BasicKeyboards = ({ isPicker, trayPortal = false }: Props) => {
                         })}
                     </div>
                 </div>
+
+                {/* Locking keys left Media for here, so the bottom bar needs them too. */}
+                <MoreKeysDisclosure category="keyboard" count={LOCKING_KEYS.length} compact>
+                    <SpecialKeyGroup nested compact title="Locking keys" keys={LOCKING_KEYS} sort={false} />
+                </MoreKeysDisclosure>
             </div>
         );
     }
@@ -486,20 +534,16 @@ const BasicKeyboards = ({ isPicker, trayPortal = false }: Props) => {
                 {createPortal(
                     <select
                         className="text-sm font-medium text-kb-ink bg-transparent border-none p-0 cursor-pointer outline-none focus:ring-0"
-                        value={internationalLayout}
+                        value={keyLegendsChoice}
                         onChange={(e) => setInternationalLayout(e.target.value)}
                         aria-label="Keyboard layout"
                     >
-                        {Object.values(LAYOUTS).map((kb: any) => (
-                            <option key={kb.value} value={kb.value}>
-                                {kb.label}
-                            </option>
-                        ))}
+                        {keyLegendsOptions(keyLegendsChoice, internationalLayout).map((kb) => (<option key={kb.value} value={kb.value}>{kb.label}</option>))}
                     </select>,
                     tray.header!,
                 )}
                 {createPortal(
-                    <QwertyKeyboard onKeyPress={handleKeyboardInput} activeModifiers={activeModifiers} modifierSide={modifierSide} hideLanguageSelector disableTooltip={true}
+                    <QwertyKeyboard onKeyPress={handleKeyboardInput} activeModifiers={activeModifiers} modifierSide={modifierSide} altGr={altGrOn} hideLanguageSelector disableTooltip={true}
                         fit={{ maxHeight: tray.keyboardHeight, scaleFor: trayKeyboardScale }} />,
                     tray.body!,
                 )}
@@ -507,33 +551,30 @@ const BasicKeyboards = ({ isPicker, trayPortal = false }: Props) => {
                 <div className="flex flex-row items-center justify-start">
                     <select
                         className="font-semibold text-lg text-kb-ink bg-transparent border-none p-0 cursor-pointer outline-none focus:ring-0"
-                        value={internationalLayout}
+                        value={keyLegendsChoice}
                         onChange={(e) => setInternationalLayout(e.target.value)}
+                        aria-label="Keyboard layout"
                     >
-                        {Object.values(LAYOUTS).map((kb: any) => (
-                            <option key={kb.value} value={kb.value}>
-                                {kb.label}
-                            </option>
-                        ))}
+                        {keyLegendsOptions(keyLegendsChoice, internationalLayout).map((kb) => (<option key={kb.value} value={kb.value}>{kb.label}</option>))}
                     </select>
                 </div>
-                <QwertyKeyboard onKeyPress={handleKeyboardInput} activeModifiers={activeModifiers} modifierSide={modifierSide} hideLanguageSelector disableTooltip={true} />
+                <QwertyKeyboard onKeyPress={handleKeyboardInput} activeModifiers={activeModifiers} modifierSide={modifierSide} altGr={altGrOn} hideLanguageSelector disableTooltip={true} />
             </div>}
 
             <section className="flex flex-col gap-2">
                 <div className="flex items-center gap-3">
                     <span className="font-semibold text-lg text-kb-ink">Modifiers</span>
-                    <ModifierSideToggle side={modifierSide} onChange={setModifierSide} />
+                    <ModifierSideToggle side={pickedSide} onChange={setModifierSide} />
                 </div>
                 {/* One line at any panel width: the five buttons share it equally. */}
-                <div className="grid grid-cols-5 gap-1" data-modifier-buttons="">
+                <div className={cn("grid gap-1", altGrAvailable ? "grid-cols-6" : "grid-cols-5")} data-modifier-buttons="">
                     <Button
                         type="button"
-                        variant={activeModifiers.length === 0 ? "default" : "secondary"}
+                        variant={pickedModifiers.length === 0 && !altGrOn ? "default" : "secondary"}
                         size="sm"
                         className={cn(
                             "rounded-md h-8 min-w-0 px-1 transition-all text-sm font-bold border-none",
-                            activeModifiers.length === 0 ? "bg-kb-active text-kb-active-fg shadow-sm" : "bg-kb-gray-medium text-slate-700 dark:text-neutral-200 hover:bg-kb-surface dark:hover:bg-neutral-700"
+                            pickedModifiers.length === 0 && !altGrOn ? "bg-kb-active text-kb-active-fg shadow-sm" : "bg-kb-gray-medium text-slate-700 dark:text-neutral-200 hover:bg-kb-surface dark:hover:bg-neutral-700"
                         )}
                         onClick={handleClearModifiers}
                         title="Clear modifiers"
@@ -541,7 +582,7 @@ const BasicKeyboards = ({ isPicker, trayPortal = false }: Props) => {
                         None
                     </Button>
                     {modifierOptions.map((modifier) => {
-                        const isActive = activeModifiers.includes(modifier);
+                        const isActive = pickedModifiers.includes(modifier);
                         return (
                             <Button
                                 key={modifier}
@@ -558,6 +599,23 @@ const BasicKeyboards = ({ isPicker, trayPortal = false }: Props) => {
                             </Button>
                         );
                     })}
+                    {altGrAvailable && (
+                        <Button
+                            type="button"
+                            variant={altGrOn ? "default" : "secondary"}
+                            size="sm"
+                            aria-pressed={altGrOn}
+                            data-altgr-button=""
+                            className={cn(
+                                "rounded-md h-8 min-w-0 px-1 transition-all text-sm font-bold border-none",
+                                altGrOn ? "bg-kb-active text-kb-active-fg shadow-sm" : "bg-kb-gray-medium text-slate-700 dark:text-neutral-200 hover:bg-kb-surface dark:hover:bg-neutral-700"
+                            )}
+                            onClick={handleAltGrToggle}
+                            title="AltGr (Right Alt)"
+                        >
+                            ALTGR
+                        </Button>
+                    )}
                 </div>
             </section>
 
@@ -633,6 +691,9 @@ const BasicKeyboards = ({ isPicker, trayPortal = false }: Props) => {
                     <span className="font-semibold text-lg text-kb-ink">Function Keys</span>
                     {renderKeyGrid(functionKeys)}
                 </div>
+                <MoreKeysDisclosure category="keyboard" count={LOCKING_KEYS.length}>
+                    <SpecialKeyGroup nested title="Locking keys" keys={LOCKING_KEYS} sort={false} />
+                </MoreKeysDisclosure>
             </div>
         </div >
     );

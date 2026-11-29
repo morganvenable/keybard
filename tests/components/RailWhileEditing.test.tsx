@@ -7,7 +7,8 @@ import { PanelsProvider, usePanels } from '../../src/contexts/PanelsContext';
 import AppSidebar from '../../src/layout/Sidebar';
 
 vi.mock('@/hooks/use-mobile', () => ({ useIsMobile: () => false }));
-vi.mock('@/contexts/KeyboardContext', () => ({ useKeyboard: () => ({ keyboard: null }) }));
+let board: { alt_repeat_keys: { keycode: string; alt_keycode: string }[] } | null = null;
+vi.mock('@/contexts/KeyboardContext', () => ({ useKeyboard: () => ({ keyboard: board }) }));
 const settings: Record<string, unknown> = {};
 vi.mock('@/contexts/SettingsContext', () => ({
     useSettings: () => ({ getSetting: (name: string) => settings[name] ?? false }),
@@ -17,7 +18,7 @@ vi.mock('@/features/trainer/OverlayDialog', () => ({ OverlayDialog: () => null, 
 beforeAll(() => {
     vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
 });
-afterEach(() => { cleanup(); for (const k of Object.keys(settings)) delete settings[k]; });
+afterEach(() => { board = null; cleanup(); for (const k of Object.keys(settings)) delete settings[k]; });
 
 let panels: ReturnType<typeof usePanels>;
 const Probe = () => { panels = usePanels(); return null; };
@@ -59,10 +60,9 @@ describe('the rail while a binding editor is open', () => {
     });
 
     it('does not navigate from covered rail items', () => {
-        settings['show-alt-repeat'] = true;
         renderRail();
         openEditor('combos', 1);
-        for (const name of ['Combos', 'Overrides', 'Alt-Repeat', 'Leaders', 'Layouts', 'Overlay', 'Quick Start', 'Settings']) {
+        for (const name of ['Combos', 'More', 'Leaders', 'Layouts', 'Overlay', 'Quick Start', 'Settings']) {
             fireEvent.click(rail(name));
             expect(panels.itemToEdit).toBe(1);
             expect(panels.activePanel).toBe('combos');
@@ -85,8 +85,8 @@ describe('the rail while a binding editor is open', () => {
 
     it('navigates as before when no editor is open', () => {
         renderRail();
-        fireEvent.click(rail('Overrides'));
-        expect(panels.activePanel).toBe('overrides');
+        fireEvent.click(rail('More'));
+        expect(panels.activePanel).toBe('more');
         fireEvent.click(rail('Pointing Devices'));
         expect(panels.activePanel).toBe('pointing');
         expect(panels.pickerMode).toBe('keyboard');
@@ -116,7 +116,7 @@ describe('the rail while a binding editor is open', () => {
         expect(nudged).toHaveBeenCalledTimes(1);
         expect(panels.itemToEdit).toBe(0);
         expect(panels.activePanel).toBe('macros');
-        for (const name of ['Combos', 'Overrides', 'Layouts', 'Settings']) {
+        for (const name of ['Combos', 'More', 'Layouts', 'Settings']) {
             expect(item(name)).toHaveAttribute('data-spotlight', 'cover');
             expect(item(name)).toHaveAttribute('inert');
         }
@@ -132,32 +132,46 @@ describe('the rail while a binding editor is open', () => {
     });
 });
 
-describe('Alt-Repeat behind its app preference', () => {
+describe('More in the rail', () => {
     const railNames = () => [...document.querySelectorAll('[data-sidebar="menu"] button[aria-label]')].map(b => b.getAttribute('aria-label'));
 
-    it('is absent from the rail by default, also while an editor is open', () => {
+    it('orders the binding group Combos, Leaders, More, with no Overrides or Alt-Repeat item', () => {
+        board = { alt_repeat_keys: [{ keycode: 'KC_Z', alt_keycode: 'KC_Y' }] };
         renderRail();
-        expect(screen.queryByRole('button', { name: 'Alt-Repeat' })).toBeNull();
-        openEditor('combos', 0);
-        expect(screen.queryByRole('button', { name: 'Alt-Repeat' })).toBeNull();
+        const names = railNames().filter((n) => ['Combos', 'Leaders', 'Overrides', 'Alt-Repeat', 'More'].includes(n ?? ''));
+        expect(names).toEqual(['Combos', 'Leaders', 'More']);
     });
 
-    it('sits last in the binding group, after Overrides, when on', () => {
-        settings['show-alt-repeat'] = true;
+    it('opens More', () => {
         renderRail();
-        const names = railNames();
-        expect(names.indexOf('Alt-Repeat')).toBe(names.indexOf('Overrides') + 1);
-        expect(names.indexOf('Leaders')).toBeLessThan(names.indexOf('Combos'));
-        fireEvent.click(rail('Alt-Repeat'));
-        expect(panels.activePanel).toBe('altrepeat');
+        fireEvent.click(rail('More'));
+        expect(panels.activePanel).toBe('more');
     });
 
-    it('closes its panel and editor when the preference is off', () => {
+    it('goes back to the list from an editor under More', () => {
         renderRail();
-        act(() => { panels.setActivePanel('altrepeat'); panels.openDetails(); });
-        expect(panels.activePanel).toBeNull();
-        openEditor('altrepeat', 2);
-        expect(panels.activePanel).toBeNull();
-        expect(panels.itemToEdit).toBeNull();
+        act(() => { panels.setActivePanel('overrides'); panels.openDetails(); });
+        expect(rail('More')).toHaveAttribute('aria-pressed', 'true');
+        fireEvent.click(rail('More'));
+        expect(panels.activePanel).toBe('more');
+    });
+
+    it('lifts More as the origin while an override or alt-repeat entry is edited', () => {
+        renderRail();
+        for (const [panel, index] of [['overrides', 1], ['altrepeat', 2]] as const) {
+            act(() => { panels.setActivePanel(panel); panels.openDetails(); });
+            openEditor(panel, index);
+            const more = rail('More').closest('li')!;
+            expect(more).toHaveAttribute('data-spotlight', 'origin');
+            expect(more).not.toHaveAttribute('inert');
+            const nudged = vi.fn();
+            window.addEventListener('keybard:binding-spotlight-nudge', nudged);
+            fireEvent.click(rail('More'));
+            window.removeEventListener('keybard:binding-spotlight-nudge', nudged);
+            expect(nudged).toHaveBeenCalledTimes(1);
+            expect(panels.activePanel).toBe(panel);
+            expect(panels.itemToEdit).toBe(index);
+            act(() => panels.handleCloseEditor());
+        }
     });
 });

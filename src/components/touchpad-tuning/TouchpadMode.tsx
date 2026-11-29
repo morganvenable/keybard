@@ -1,0 +1,107 @@
+import { useCallback, useState, type ReactNode } from "react";
+
+import { useKeyboard } from "@/contexts/KeyboardContext";
+import { keyboardService } from "@/services/keyboard.service";
+import type { KeyboardInfo } from "@/types/keyboard.types";
+
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { cn } from "@/lib/utils";
+import { TOUCHPAD_NOTE } from "@/utils/touchpad-taps";
+import { PAD_MODE_AUTO, PAD_MODE_BUILTIN, PAD_MODE_KEY, PAD_MODE_LABELS } from "@/utils/touchpad-tuning";
+
+type SetValue = (key: string, value: number, opts?: { now?: boolean }) => Promise<boolean>;
+
+/**
+ * The touchpad mode's one write path, for the tuning dialog and Pointing
+ * Devices alike: on the board at once and read back (useMenuValues, board
+ * state, never a pending change), then POINTING_HARDWARE read again, whose
+ * touchpad-mode bit follows the switch, as board state too (the switches in
+ * Pointing Devices follow it, and it is never an unsaved edit). A failed read
+ * keeps the report from before.
+ */
+export function useWriteTouchpadMode(setValue: SetValue): (mode: number) => Promise<void> {
+    const { keyboard, applyBoardState } = useKeyboard();
+    return useCallback(async (mode: number) => {
+        const ok = await setValue(PAD_MODE_KEY, mode, { now: true });
+        if (!ok || !keyboard) return;
+        const probe: KeyboardInfo = { ...keyboard };
+        await keyboardService.getPointingHardware(probe);
+        const hw = probe.pointing_hardware;
+        if (hw) applyBoardState((kb) => ({ ...kb, pointing_hardware: hw }));
+    }, [setValue, keyboard, applyBoardState]);
+}
+
+/**
+ * The check before the pads switch to their built-in gestures: which of the
+ * computer's touchpad features stop applying on Windows and Linux. Cancel is
+ * the default (focused first, and Escape or a click outside cancels); nothing
+ * is written until the user agrees.
+ */
+export function BuiltinGesturesConfirm({ open, onCancel, onConfirm }: { open: boolean; onCancel: () => void; onConfirm: () => void }) {
+    return (
+        <Dialog open={open} onOpenChange={(next) => { if (!next) onCancel(); }}>
+            <DialogContent className="max-w-[calc(100vw-2rem)] sm:max-w-lg" data-builtin-confirm
+                onOpenAutoFocus={(e) => { e.preventDefault(); (e.currentTarget as HTMLElement).querySelector<HTMLButtonElement>("[data-cancel]")?.focus(); }}>
+                <DialogHeader>
+                    <DialogTitle>Use built-in gestures?</DialogTitle>
+                    <DialogDescription className="flex flex-col gap-2 text-sm text-kb-ink">
+                        <span>Your computer's touchpad features won't apply on Windows and Linux: three- and four-finger swipes, pinch to zoom, and the system's tap, scroll and palm settings.</span>
+                        <span>Taps, two-finger scroll, right click and press and hold come from the touchpad itself, set here.</span>
+                        <span>Macs work the same either way. We recommend Automatic.</span>
+                    </DialogDescription>
+                </DialogHeader>
+                <DialogFooter className="gap-2">
+                    <Button variant="outline" onClick={onCancel} data-cancel>Cancel</Button>
+                    <Button variant="kb-primary" onClick={onConfirm} data-confirm>Use built-in gestures</Button>
+                </DialogFooter>
+            </DialogContent>
+        </Dialog>
+    );
+}
+
+/**
+ * A touchpad mode change, with the check above on the way to built-in
+ * gestures. Back to Automatic writes at once.
+ */
+export function useTouchpadModeChange(write: (mode: number) => void): { change: (mode: number, from: number) => void; confirm: ReactNode } {
+    const [asking, setAsking] = useState(false);
+    const change = useCallback((mode: number, from: number) => {
+        if (mode === from) return;
+        if (mode === PAD_MODE_BUILTIN) setAsking(true);
+        else write(mode);
+    }, [write]);
+    const confirm = (
+        <BuiltinGesturesConfirm open={asking} onCancel={() => setAsking(false)}
+            onConfirm={() => { setAsking(false); write(PAD_MODE_BUILTIN); }} />
+    );
+    return { change, confirm };
+}
+
+/**
+ * The two modes side by side, for the top of the tuning dialog, with what each
+ * computer uses (TOUCHPAD_NOTE, the dialog's one statement of it) and one line
+ * about the mode in force: in Automatic, where taps and scrolling are set (the
+ * system's touchpad settings); with built-in gestures, here.
+ */
+export function TouchpadModeControl({ value, onChange, note }: { value: number; onChange: (mode: number) => void; note: ReactNode }) {
+    return (
+        <div className="flex flex-col gap-1.5 rounded-md px-3 py-2 panel-layer-item" data-touchpad-mode>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-sm text-kb-ink" id="touchpad-mode-label">Touchpad mode</span>
+                <div role="radiogroup" aria-labelledby="touchpad-mode-label" className="flex rounded-full border border-kb-gray-border p-0.5">
+                    {[PAD_MODE_AUTO, PAD_MODE_BUILTIN].map((mode) => (
+                        <button key={mode} type="button" role="radio" aria-checked={value === mode} onClick={() => onChange(mode)}
+                            className={cn("rounded-full px-3 py-1 text-xs font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2",
+                                value === mode ? "bg-kb-active text-kb-active-fg" : "text-muted-foreground hover:text-kb-ink")}
+                            data-mode={mode}>
+                            {PAD_MODE_LABELS[mode]}
+                        </button>
+                    ))}
+                </div>
+            </div>
+            <span className="text-xs text-muted-foreground" data-touchpad-note>{TOUCHPAD_NOTE}</span>
+            <span className="text-xs text-muted-foreground" data-mode-note>{note}</span>
+        </div>
+    );
+}

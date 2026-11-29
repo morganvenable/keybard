@@ -2,6 +2,23 @@
 // Keyboard configuration and Sval protocol data.
 import type { PointingHardwareReport } from "../utils/pointing-hardware";
 
+/**
+ * An app rule (svalboard/qmk docs/protocol.md, "App rules"). The board stores the 4-byte app ID
+ * and the rule's text (the app key, or the site); `key` is what the editor shows and edits.
+ */
+export interface AppRule {
+    appId: number;
+    defaultLayer: number | null;
+    frontLayer: number | null;
+    onMask: number;
+    offMask: number;
+    /** Bit 0: the rule is off. Bit 1: a website rule. */
+    flags: number;
+    /** What the board stores: the app key as typed, or the bare site. At most 64 UTF-8 bytes. */
+    text: string;
+    key?: string;
+}
+
 export interface KeyboardInfo {
     via_proto?: number;
     svil_proto?: number;  // Svil protocol version
@@ -24,12 +41,19 @@ export interface KeyboardInfo {
     leaders?: LeaderEntry[];                 // NEW: Svil feature
     one_shot?: OneShotSettings;              // NEW: Svil feature
     settings?: Record<number, number>;
+    settings_unread?: boolean;               // connected board: the QMK settings read failed, so `settings` is absent (not read, not "none")
     tapdance_count?: number;
     combo_count?: number;
     key_override_count?: number;
     alt_repeat_key_count?: number;           // NEW
     leader_count?: number;                   // NEW
     feature_flags2?: number;                 // Second feature byte, after the storage flags; zero on older firmware
+    feature_flags3?: number;                 // Third feature byte (GET_INFO byte 20); zero on older firmware
+    feature_flags4?: number;                 // Fourth feature byte (GET_INFO byte 21); zero on older firmware
+    feature_flags5?: number;                 // Fifth feature byte (GET_INFO byte 22); zero on older firmware
+    app_rules?: AppRule[];                   // Boards with app rules (flags5 bit 0): the rules in use; absent when unread
+    app_layers_enabled?: boolean;            // App Layers on (the rules record's header); absent when unread
+    app_rules_format?: number;               // The board's app rules record format (1: read only; 2: current)
     feature_flags?: number;                  // NEW: Svil feature flags
     keycode_version?: string;                // QMK keycode numbering the keycodes are in, e.g. "0.0.9"
     storage_reset?: boolean;                 // board reset its settings: its storage could not be read
@@ -42,6 +66,12 @@ export interface KeyboardInfo {
         svalboard: boolean;                  // written by Svalboard's Vial firmware
         unassigned_custom_keycodes: number;  // USERnn positions Vial left unassigned (now KC_NO)
         foreign_custom_keycodes: number;     // USERnn from another keyboard's Vial firmware
+        /** Tap dances whose term was too short to tap: Vial always ran them as this one key, which now takes their place. */
+        hold_only_tapdances?: Array<{ index: number; term: number; keycode: string }>;
+        /** Tap dances whose term was too short to tap and that had no Tap or Hold key, so they did nothing in Vial. */
+        inert_tapdances?: Array<{ index: number; term: number }>;
+        /** Combos, overrides and Alt Repeat entries that started from such a dance, and now start from its key. */
+        widened_inputs?: Array<{ kind: 'combo' | 'override' | 'alt_repeat'; index: number; tapdance: number; keycode: string }>;
     };
 
     // Fragment composition (modular layouts)
@@ -185,6 +215,7 @@ export interface USBSendOptions {
     bytes?: number;
     skipBytes?: number;  // Skip N bytes from start of payload before parsing (e.g., skip cmd echo)
     validateInput?: (data: Uint8Array) => boolean;
+    timeoutMs?: number;  // Reply timeout; by default 1 s for a read, longer for a write (replyTimeoutFor)
 }
 
 export interface KeyboardAPI {
@@ -381,7 +412,7 @@ export interface FragmentState {
 /**
  * Control types supported by VIA3 Custom UI
  */
-export type CustomUIControlType = 'toggle' | 'range' | 'dropdown' | 'color' | 'keycode' | 'button';
+export type CustomUIControlType = 'toggle' | 'range' | 'dropdown' | 'color' | 'keycode' | 'button' | 'link'; // link: app-provided, opens another view
 
 /**
  * Custom UI menu item - can be a section (with nested content) or a control (leaf)
@@ -394,6 +425,12 @@ export interface CustomUIMenuItem {
     options?: number[] | string[];               // [min, max] for range, or string[] for dropdown
     content?: (string | number)[] | CustomUIMenuItem[];  // Value ref [key, channel, id] or nested items
     showIf?: string;                             // Conditional visibility expression e.g. "{id_foo} == 1"
+    /** App-provided: one plain line shown under a section's label. */
+    note?: string;
+    /** App-provided: the control is shown but grayed out and unusable while this is true (showIf syntax). */
+    disabledIf?: string;
+    /** App-provided: shown units per stored unit (1000 shows stored seconds as ms). Options stay in stored units. */
+    displayScale?: number;
 }
 
 /**

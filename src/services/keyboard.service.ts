@@ -1,3 +1,11 @@
+import { withTouchpadTaps } from "@/utils/touchpad-taps";
+import { withScrollSpeed } from "@/utils/pointing-settings";
+import { withAutoMouseLayers } from "@/utils/automouse-layers";
+import { hasAppRules, readAppForeground, readAppRules } from "@/services/app-rules";
+import { ruleKey } from "@/utils/app-rule-keys";
+import {
+    hasPadFingers, hasPadTouch as hasPadTouchFlag, PAD_FINGERS_PAGE, PAD_TOUCH_PAGE, parsePadFingers, parsePadTouch, type PadTouchReport,
+} from "@/utils/touchpad-tuning";
 import { LabelService } from "./label.service";
 import { KleService } from "./kle.service";
 import { keyService } from "./key.service";
@@ -8,7 +16,12 @@ import { payloadCapacity } from "./hid-report";
 
 import LZMA from "js-lzma";
 import { assertSupportedSvilProto } from "@/utils/unsupported-firmware";
+import { CMD_SVIL_FLICKER_LATCH, FLICKER_COUNTS, FLICKER_READ, hasFlickerLatch, parseFlickerCounts, parseFlickerRead, type FlickerCounts, type FlickerRead } from "@/services/flicker-latch";
+import { CMD_SVIL_DEBUG_CONSOLE, hasDebugConsole, parseDebugConsoleReply, type DebugConsoleReply } from "@/services/debug-console";
+import { CMD_SVIL_TYPING_PAUSE, hasTypingPause, parseTypingPauseReply, type TypingPauseReply } from "@/services/typing-pause";
 import { parsePointingHardware, SVIL_FLAG2_POINTING_HARDWARE } from "@/utils/pointing-hardware";
+import { parsePointingContacts, SVIL_FLAG2_POINTING_CONTACTS, withPadContacts, type PointingContactsReport } from "@/utils/pointing-contacts";
+import { hasPointingSensor, parseSensorSamples, SENSOR_OP_SAMPLES, type SensorSamples } from "@/utils/pointing-sensor";
 import { KEYBARD_MOTION_READER, parsePointingMotion, SVIL_FLAG2_POINTING_MOTION, SVIL_FLAG2_POINTING_MOTION_READERS, type PointingMotionReport } from "@/utils/pointing-motion";
 import type { KeyboardInfo, AltRepeatKeyEntry, LeaderEntry } from "../types/keyboard.types";
 
@@ -202,6 +215,21 @@ export class KeyboardService {
 
         await this.getPointingHardware(kbinfo);
 
+        // App rules (GET_INFO byte 22 bit 0). A failed read leaves them unread (absent), never "none".
+        if (hasAppRules(kbinfo.feature_flags5)) {
+            try {
+                const { rules, enabled, info } = await readAppRules(this.usb);
+                kbinfo.app_rules = rules.map((rule) => ({ ...rule, key: ruleKey(rule) }));
+                kbinfo.app_layers_enabled = enabled;
+                kbinfo.app_rules_format = info.format;
+            } catch (e) {
+                delete kbinfo.app_rules;
+                delete kbinfo.app_layers_enabled;
+                delete kbinfo.app_rules_format;
+                console.warn("App rules not available:", e);
+            }
+        }
+
         // Load fragment data (hardware detection and EEPROM selections)
         if (this.fragment.hasFragments(kbinfo)) {
             try {
@@ -242,6 +270,12 @@ export class KeyboardService {
         kbinfo.feature_flags = svilInfo[13]; // Skip cmd_echo
         // [feature_flags2:1] follows the storage flags byte; older firmware sends zero.
         kbinfo.feature_flags2 = svilInfo[18] ?? 0;
+        // [feature_flags3:1] (GET_INFO byte 20) after it; older firmware sends zero.
+        kbinfo.feature_flags3 = svilInfo[19] ?? 0;
+        // [feature_flags4:1] (GET_INFO byte 21) after that; older firmware sends zero.
+        kbinfo.feature_flags4 = svilInfo[20] ?? 0;
+        // [feature_flags5:1] (GET_INFO byte 22) after that; older firmware sends zero.
+        kbinfo.feature_flags5 = svilInfo[21] ?? 0;
         // The QMK keycode numbering the board uses; older firmware sends zeros.
         const keycodeVersion = Array.from((svilInfo as Uint8Array).slice(14, 17));
         kbinfo.keycode_version_reported = keycodeVersion.some(Boolean);
@@ -337,7 +371,8 @@ export class KeyboardService {
 
         // Extract VIA3 custom UI menus for dynamic settings panels
         if (payloadData.menus && Array.isArray(payloadData.menus)) {
-            kbinfo.menus = payloadData.menus;
+            // Firmware with the touchpad tap setting: its switches join the pointing menu.
+            kbinfo.menus = withAutoMouseLayers(withScrollSpeed(withTouchpadTaps(payloadData.menus, kbinfo.feature_flags3, kbinfo.feature_flags4), kbinfo.feature_flags4), kbinfo.feature_flags4);
             console.log("Loaded custom UI menus:", payloadData.menus.map((m: { label?: string }) => m.label).filter(Boolean));
         }
 
@@ -509,6 +544,52 @@ export class KeyboardService {
         return kmpressed;
     }
 
+    /** Whether the board can pause its typing while the matrix tester is open (TYPING_PAUSE). */
+    hasTypingPause(kbinfo: KeyboardInfo | null | undefined): boolean {
+        return hasTypingPause(kbinfo?.feature_flags3);
+    }
+
+    /**
+     * TYPING_PAUSE (0x3C): op 0 off, 1 on (or renew), 2 status. Null on a reply
+     * that isn't one (firmware without the command answers 0xFF).
+     */
+    async typingPause(op: number): Promise<TypingPauseReply | null> {
+        const reply = await this.usb.sendSvil(CMD_SVIL_TYPING_PAUSE, [op], { uint8: true }) as Uint8Array;
+        return parseTypingPauseReply(reply);
+    }
+
+    /** Whether the board can turn its debug console's key events on and off (DEBUG_CONSOLE). */
+    hasDebugConsole(kbinfo: KeyboardInfo | null | undefined): boolean {
+        return hasDebugConsole(kbinfo?.feature_flags4);
+    }
+
+    /**
+     * DEBUG_CONSOLE (0x3E): op 0 off, 1 on, 2 read. Written at once, never
+     * queued. Null on a reply that isn't one (firmware without the command
+     * answers 0xFF).
+     */
+    async debugConsole(op: number): Promise<DebugConsoleReply | null> {
+        const reply = await this.usb.sendSvil(CMD_SVIL_DEBUG_CONSOLE, [op], { uint8: true }) as Uint8Array;
+        return parseDebugConsoleReply(reply, op);
+    }
+
+    /** Whether the board reports every raw switch change (FLICKER_LATCH) over this connection. */
+    hasFlickerLatch(kbinfo: KeyboardInfo | null | undefined): boolean {
+        return hasFlickerLatch(kbinfo?.feature_flags3, this.usb.reportLength);
+    }
+
+    /** FLICKER_LATCH read: raw rows and the latches of both halves (cleared by the read). */
+    async readFlickerLatch(): Promise<FlickerRead | null> {
+        const reply = await this.usb.sendSvil(CMD_SVIL_FLICKER_LATCH, [FLICKER_READ], { uint8: true }) as Uint8Array;
+        return parseFlickerRead(reply);
+    }
+
+    /** FLICKER_LATCH counts of one half (0 left, 1 right), cleared by the read. */
+    async readFlickerCounts(half: number, kbinfo: KeyboardInfo): Promise<FlickerCounts | null> {
+        const reply = await this.usb.sendSvil(CMD_SVIL_FLICKER_LATCH, [FLICKER_COUNTS, half], { uint8: true }) as Uint8Array;
+        return parseFlickerCounts(reply, Math.floor(kbinfo.rows / 2), kbinfo.cols);
+    }
+
     async getLayerStateMask(): Promise<number> {
         const mask = await this.usb.sendSvil(SvilUSB.CMD_SVIL_LAYER_STATE_GET, [], {
             uint32: true,
@@ -572,7 +653,82 @@ export class KeyboardService {
         const perReader = ((kbinfo.feature_flags2 ?? 0) & SVIL_FLAG2_POINTING_MOTION_READERS) !== 0;
         try {
             const reply = await this.usb.sendSvil(SvilUSB.CMD_SVIL_POINTING_MOTION, perReader ? [KEYBARD_MOTION_READER] : [], { uint8: true }) as Uint8Array;
-            return parsePointingMotion(reply, SvilUSB.CMD_SVIL_POINTING_MOTION);
+            const report = parsePointingMotion(reply, SvilUSB.CMD_SVIL_POINTING_MOTION);
+            if (!report || !this.hasPointingContacts(kbinfo)) return report;
+            return withPadContacts(report, await this.getPointingContacts(kbinfo));
+        } catch {
+            return null;
+        }
+    }
+
+    /** Whether the board answers the touch page of POINTING_MOTION (0x2D page 1). */
+    hasPadTouch(kbinfo: KeyboardInfo | null | undefined): boolean {
+        return hasPadTouchFlag(kbinfo?.feature_flags3);
+    }
+
+    /**
+     * Each pad's touch as the chip's tap and press-and-hold rules see it (the
+     * touch page of POINTING_MOTION: DF 2D <reader> 01; a read that clears only
+     * its own events, never the motion counts). Null without sending on
+     * firmware that doesn't advertise it, and null on a failed or empty read.
+     */
+    async getPadTouch(kbinfo: KeyboardInfo): Promise<PadTouchReport | null> {
+        if (!this.hasPadTouch(kbinfo)) return null;
+        const perReader = ((kbinfo.feature_flags2 ?? 0) & SVIL_FLAG2_POINTING_MOTION_READERS) !== 0;
+        try {
+            const reader = perReader ? KEYBARD_MOTION_READER : 0;
+            const reply = await this.usb.sendSvil(SvilUSB.CMD_SVIL_POINTING_MOTION, [reader, PAD_TOUCH_PAGE], { uint8: true }) as Uint8Array;
+            const report = parsePadTouch(reply, SvilUSB.CMD_SVIL_POINTING_MOTION);
+            // Every finger on each pad (page 2), on firmware that has it: one more read in the same poll.
+            if (report && hasPadFingers(kbinfo.feature_flags3)) {
+                try {
+                    const fingers = await this.usb.sendSvil(SvilUSB.CMD_SVIL_POINTING_MOTION, [reader, PAD_FINGERS_PAGE], { uint8: true }) as Uint8Array;
+                    report.fingers = parsePadFingers(fingers, SvilUSB.CMD_SVIL_POINTING_MOTION);
+                } catch {
+                    report.fingers = null;
+                }
+            }
+            return report;
+        } catch {
+            return null;
+        }
+    }
+
+    /** Whether the board reports every touch contact (POINTING_CONTACTS, 0x2F). */
+    hasPointingContacts(kbinfo: KeyboardInfo | null | undefined): boolean {
+        return ((kbinfo?.feature_flags2 ?? 0) & SVIL_FLAG2_POINTING_CONTACTS) !== 0;
+    }
+
+    /**
+     * Every touch contact down now, each on its pad (POINTING_CONTACTS, 0x2F; a
+     * read that clears nothing). Null without sending on firmware that doesn't
+     * advertise it, and null on a failed or empty read.
+     */
+    async getPointingContacts(kbinfo: KeyboardInfo): Promise<PointingContactsReport | null> {
+        if (!this.hasPointingContacts(kbinfo)) return null;
+        try {
+            const reply = await this.usb.sendSvil(SvilUSB.CMD_SVIL_POINTING_CONTACTS, [], { uint8: true }) as Uint8Array;
+            return parsePointingContacts(reply, SvilUSB.CMD_SVIL_POINTING_CONTACTS);
+        } catch {
+            return null;
+        }
+    }
+
+    /** Whether the board answers POINTING_SENSOR (0x39, GET_INFO byte 21 bit 3). */
+    hasPointingSensor(kbinfo: KeyboardInfo | null | undefined): boolean {
+        return hasPointingSensor(kbinfo?.feature_flags4);
+    }
+
+    /**
+     * One read of a hand's trackball sensor bins from a cursor (POINTING_SENSOR, 0x39,
+     * SAMPLES; a read, never a write). Null without sending on firmware that doesn't
+     * advertise it, and null on a failed read or a hand with no sensor.
+     */
+    async getPointingSensorSamples(kbinfo: KeyboardInfo, hand: 0 | 1, cursor: number): Promise<SensorSamples | null> {
+        if (!this.hasPointingSensor(kbinfo)) return null;
+        try {
+            const reply = await this.usb.sendSvil(SvilUSB.CMD_SVIL_POINTING_SENSOR, [SENSOR_OP_SAMPLES, hand, cursor & 0xff, (cursor >> 8) & 0xff], { uint8: true }) as Uint8Array;
+            return parseSensorSamples(reply, SvilUSB.CMD_SVIL_POINTING_SENSOR);
         } catch {
             return null;
         }
@@ -604,11 +760,29 @@ export class KeyboardService {
      * layer on the board shows its default, which needn't be layer 0.
      */
     async getLayerIndexes(kbinfo: KeyboardInfo): Promise<{ active: number; defaultLayer: number | null }> {
-        const masks = await this.getLayerStateMasks(kbinfo);
+        const masks = await this.getShownLayerMasks(kbinfo);
         return {
             active: this.getActiveLayerIndexFromMask(masks.active | (masks.default ?? 0)),
             defaultLayer: masks.default === null ? null : this.getActiveLayerIndexFromMask(masks.default),
         };
+    }
+
+    /**
+     * The layers keys use now, for showing: with app layers (GET_INFO byte 22 bit 0) a rule
+     * can turn layers on or off without touching the user's own layer state, so this reads
+     * APP_FOREGROUND STATUS; other firmware, or a failed read, uses 0x16. Never write these
+     * back: getLayerStateMasks is the user's own state, for read-modify-write.
+     */
+    async getShownLayerMasks(kbinfo: KeyboardInfo): Promise<{ active: number; default: number | null }> {
+        if (hasAppRules(kbinfo.feature_flags5)) {
+            try {
+                const s = await readAppForeground(this.usb);
+                return { active: s.layers, default: s.defaultState };
+            } catch (e) {
+                console.warn("App layers status not available; showing 0x16:", e);
+            }
+        }
+        return this.getLayerStateMasks(kbinfo);
     }
 
     /** Sets the live layer state. QMK doesn't save it. */
