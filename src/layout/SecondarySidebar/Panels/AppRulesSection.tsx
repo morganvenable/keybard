@@ -284,7 +284,7 @@ function RuleCard({ keyboard, rule, index, active, hostApps, platform, compact, 
                             aria-label={`Rule ${n}: pick a running app`}
                             data-testid="app-rule-pick"
                             title="Pick an app running on this computer"
-                            className={cn(fieldClass, "w-[7.5rem] shrink-0 cursor-pointer truncate pr-7")}
+                            className={cn(fieldClass, "w-[8.5rem] shrink-0 cursor-pointer truncate pr-7")}
                             value=""
                             onChange={(e) => { if (e.target.value) onChange(withApp(rule, e.target.value)); }}
                         >
