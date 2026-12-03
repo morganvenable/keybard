@@ -272,7 +272,7 @@ function RuleCard({ keyboard, rule, index, active, hostApps, platform, compact, 
                             data-testid="app-rule-key"
                             spellCheck={false}
                             autoComplete="off"
-                            className={cn(fieldClass, "w-full flex-1 font-mono")}
+                            className={cn(fieldClass, "w-full min-w-[9rem] flex-1 font-mono")}
                             value={key}
                             placeholder={unknown ? `${rule.text || "Unknown app"} (ID ${appIdHex(rule.appId)})` : hint.example}
                             title={`${hint.name}: ${hint.what}`}
@@ -284,7 +284,7 @@ function RuleCard({ keyboard, rule, index, active, hostApps, platform, compact, 
                             aria-label={`Rule ${n}: pick a running app`}
                             data-testid="app-rule-pick"
                             title="Pick an app running on this computer"
-                            className={cn(fieldClass, "w-auto shrink-0 cursor-pointer pr-7")}
+                            className={cn(fieldClass, "w-[8.5rem] shrink-0 cursor-pointer truncate pr-7")}
                             value=""
                             onChange={(e) => { if (e.target.value) onChange(withApp(rule, e.target.value)); }}
                         >
