@@ -7,7 +7,7 @@ import { requestPointingAutoMouse, requestSettingsSection, settingsSectionForPan
 import { openTouchpadTuning } from "@/components/touchpad-tuning/tuning-open";
 import { openTrackballSensor } from "@/components/trackball-sensor/trackball-open";
 import { tuneKindFromSearch } from "@/lib/deepLinks";
-import { panelForLegacyName } from "@/lib/railBehaviors";
+import { panelForLegacyName } from "@/lib/railPanels";
 
 /**
  * ?panel=settings opens Settings once a layout is loaded (with ?demo, the

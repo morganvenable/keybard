@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useState } from "rea
 
 import { useSidebar } from "@/components/ui/sidebar";
 import type { PickerMode } from "@/lib/bindingSpotlight";
-import { panelForLegacyName } from "@/lib/railBehaviors";
+import { panelForLegacyName } from "@/lib/railPanels";
 
 interface PanelsContextType {
     activePanel: string | undefined | null;

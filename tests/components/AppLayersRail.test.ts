@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import { behaviorItemsFor, behaviorSidebarItems, footerItems, layoutSidebarItems } from "@/layout/Sidebar";
+import { featureItemsFor, featureSidebarItems, footerItems, layoutSidebarItems } from "@/layout/Sidebar";
 import { getPanelTitle } from "@/layout/PanelContent";
 
 describe("the rail's groups", () => {
-    it("has Combos, Leaders, Overrides, Alt-Repeat and App Layers in Behaviors, and no Tap Dance or Macros", () => {
-        expect(behaviorSidebarItems.map((i) => [i.title, i.url])).toEqual([
+    it("has Combos, Leaders, Overrides, Alt-Repeat and App Layers in the binding group, and no More, Tap Dance or Macros", () => {
+        expect(featureSidebarItems.map((i) => [i.title, i.url])).toEqual([
             ["Combos", "combos"], ["Leaders", "leaders"], ["Overrides", "overrides"], ["Alt-Repeat", "altrepeat"], ["App Layers", "app-layers"],
         ]);
     });
@@ -19,10 +19,10 @@ describe("the rail's groups", () => {
     });
 });
 
-describe("App Layers in Behaviors", () => {
+describe("App Layers on the rail", () => {
     it("is listed only on firmware with app rules, last", () => {
-        expect(behaviorItemsFor(false).map((t) => t.url)).toEqual(["combos", "leaders", "overrides", "altrepeat"]);
-        expect(behaviorItemsFor(true).map((t) => t.url)).toEqual(["combos", "leaders", "overrides", "altrepeat", "app-layers"]);
+        expect(featureItemsFor(false).map((t) => t.url)).toEqual(["combos", "leaders", "overrides", "altrepeat"]);
+        expect(featureItemsFor(true).map((t) => t.url)).toEqual(["combos", "leaders", "overrides", "altrepeat", "app-layers"]);
     });
 
     it("opens a panel titled App Layers", () => {

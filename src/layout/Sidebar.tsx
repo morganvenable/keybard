@@ -1,4 +1,4 @@
-import { AppWindow, ArrowLeft, BookOpen, ChevronDown, Keyboard, ListOrdered, LucideIcon, Mouse, PanelLeftClose, PanelLeftOpen, Piano, Rocket, Settings } from "lucide-react";
+import { AppWindow, ArrowLeft, BookOpen, Keyboard, ListOrdered, LucideIcon, Mouse, PanelLeftClose, PanelLeftOpen, Piano, Rocket, Settings } from "lucide-react";
 import KeybardLogo from "@/components/icons/KeybardLogo";
 import PointingDeviceBall01Icon from "@/components/icons/PointingDeviceBall01Icon";
 import LayoutLayersIcon from "@/components/icons/LayoutLayersIcon";
@@ -33,11 +33,13 @@ import { MANUAL_URL } from "@/lib/manual";
 import { requestSettingsSection, settingsSectionForPanel } from "@/layout/SecondarySidebar/Panels/settings/anchor";
 import { useFirmwareUpdates } from "@/features/firmware/FirmwareUpdateProvider";
 import { bindingEditorKind, currentRailMode, isBindingEditorOpen, modalRailExitLabel, pickerCategoryForRail, effectivePickerMode, nudgeBindingEditor, reviewChoice, RAIL_BARS, RAIL_BAR_PARAM, usablePickerCategories } from "@/lib/bindingSpotlight";
-import { ALT_REPEAT_PANEL, APP_LAYERS_PANEL, OVERRIDES_PANEL, readBehaviorsCollapsed, writeBehaviorsCollapsed } from "@/lib/railBehaviors";
+import { ALT_REPEAT_PANEL, APP_LAYERS_PANEL, OVERRIDES_PANEL } from "@/lib/railPanels";
 import { hasAppRules } from "@/services/app-rules";
 
 // --- Constants ---
-const MENU_ITEM_GAP_PX = 42; // Matches Gap-4 (16px) + Button Height (26px)
+// On short windows the whole rail tightens by the same step: every menu's gap and every divider's margin.
+const RAIL_MENU_SPACING = "[@media(max-height:960px)]:gap-3";
+const RAIL_DIVIDER_CLASSES = "mx-4 my-2 [@media(max-height:960px)]:my-1.5 h-[1px] bg-slate-400 dark:bg-neutral-600";
 
 // Keep the icon rail fixed while the surrounding sidebar animates its width.
 // Subtract the container borders so icons stay centered in the collapsed rail.
@@ -80,11 +82,10 @@ export const primarySidebarItems: SidebarItem[] = [
 const SHOW_LEADERS = true;
 
 /**
- * The Behaviors group of the rail: what the board does with the keys you type. Each editor is its own item,
- * marked as itself while open; the group's header folds the list (see railBehaviors.ts). App Layers shows
- * only on firmware with app rules. Typing behavior is set up once, so it lives in Settings.
+ * The binding group of the rail: what the board does with the keys you type. Each editor is its own item,
+ * marked as itself while open. App Layers shows only on firmware with app rules. Typing behavior is set up once, so it lives in Settings.
  */
-export const behaviorSidebarItems: SidebarItem[] = [
+export const featureSidebarItems: SidebarItem[] = [
     { title: "Combos", url: "combos", icon: ComboIcon },
     ...(SHOW_LEADERS ? [{ title: "Leaders", url: "leaders", icon: ListOrdered }] : []),
     { title: "Overrides", url: OVERRIDES_PANEL, icon: OverridesIcon },
@@ -92,12 +93,10 @@ export const behaviorSidebarItems: SidebarItem[] = [
     { title: "App Layers", url: APP_LAYERS_PANEL, icon: AppWindow },
 ];
 
-/** The Behaviors this board can use: App Layers needs firmware with app rules. */
-export function behaviorItemsFor(appLayers: boolean): SidebarItem[] {
-    return behaviorSidebarItems.filter((item) => item.url !== APP_LAYERS_PANEL || appLayers);
+/** The binding group's items for this board: App Layers needs firmware with app rules. */
+export function featureItemsFor(appLayers: boolean): SidebarItem[] {
+    return featureSidebarItems.filter((item) => item.url !== APP_LAYERS_PANEL || appLayers);
 }
-
-export const BEHAVIORS_TITLE = "Behaviors";
 
 // Layouts stands alone. Hardware (clusters, pointing devices, ball color) is set up once, so it lives in Settings.
 export const layoutSidebarItems: SidebarItem[] = [
@@ -116,6 +115,28 @@ export const footerItems: SidebarItem[] = [
 ];
 
 // --- Sub-components ---
+
+/**
+ * Where the marked item sits in a menu, measured: the rail's spacing changes with the window's
+ * height, so positions are not fixed. -1 when nothing is marked.
+ */
+function useMarkedY(menuRef: React.RefObject<HTMLUListElement | null>, key: unknown) {
+    const [y, setY] = useState(-1);
+    useLayoutEffect(() => {
+        const menu = menuRef.current;
+        if (!menu) { setY(-1); return; }
+        const measure = () => {
+            const marked = menu.querySelector<HTMLElement>(":scope > [data-rail-marked]");
+            setY(marked ? marked.offsetTop : -1);
+        };
+        measure();
+        if (typeof ResizeObserver === "undefined") return;
+        const observer = new ResizeObserver(measure);
+        observer.observe(menu);
+        return () => observer.disconnect();
+    }, [menuRef, key]);
+    return y;
+}
 
 // The active bar shares its x, height and ends with the editing origin bar
 // (--kb-rail-bar-*, see index.css), so it keeps its shape when an editor opens.
@@ -297,18 +318,7 @@ const AppSidebar = () => {
     // Each panel is marked on the rail as itself.
     const railPanel = activePanel;
 
-    // Behaviors: folded per browser. Folded, the open item (or the editor's origin) still shows under the header.
-    const [behaviorsCollapsed, setBehaviorsCollapsed] = useState(readBehaviorsCollapsed);
-    const toggleBehaviors = useCallback(() => {
-        // While editing, the header is under the scrim and folds nothing.
-        if (editing) return;
-        setBehaviorsCollapsed((was) => {
-            writeBehaviorsCollapsed(!was);
-            return !was;
-        });
-    }, [editing]);
-    const behaviorItems = useMemo(() => behaviorItemsFor(hasAppRules(keyboard?.feature_flags5)), [keyboard?.feature_flags5]);
-    const shownBehaviorItems = behaviorsCollapsed ? behaviorItems.filter((item) => item.url === activePanel) : behaviorItems;
+    const featureItems = useMemo(() => featureItemsFor(hasAppRules(keyboard?.feature_flags5)), [keyboard?.feature_flags5]);
 
     const handleItemSelect = useCallback(
         (selected: SidebarItem) => {
@@ -393,25 +403,12 @@ const AppSidebar = () => {
 
     // While editing, the rail marks the picker category in use.
     const markedPanel = editing ? shownPickerMode : railPanel;
-    const activeFooterIndex = footerItems.findIndex((item) => item.url === markedPanel);
 
-    // The bar sits on the marked item, measured: the main navigation tightens its spacing on short
-    // windows, and the Behaviors group folds, so item positions are not fixed.
-    const [indicatorY, setIndicatorY] = useState(-1);
-    const menuEl = navCenter.menuRef;
-    useLayoutEffect(() => {
-        const menu = menuEl.current;
-        if (!menu) return;
-        const measure = () => {
-            const marked = menu.querySelector<HTMLElement>(":scope > [data-rail-marked]");
-            setIndicatorY(marked ? marked.offsetTop : -1);
-        };
-        measure();
-        if (typeof ResizeObserver === "undefined") return;
-        const observer = new ResizeObserver(measure);
-        observer.observe(menu);
-        return () => observer.disconnect();
-    }, [menuEl, markedPanel, behaviorsCollapsed, dynamicMenuItems.length, behaviorItems.length, railModal]);
+    // The bars sit on the marked items, measured.
+    const footerMenuRef = useRef<HTMLUListElement>(null);
+    const modalMenuRef = useRef<HTMLUListElement>(null);
+    const indicatorY = useMarkedY(navCenter.menuRef, `${markedPanel}|${dynamicMenuItems.length}|${featureItems.length}|${railModal}`);
+    const footerIndicatorY = useMarkedY(footerMenuRef, `${markedPanel}|${railModal}`);
 
     // ?railMode=modal: the editor's picker categories, in rail order, with the rail's own icons.
     const modalItems = useMemo(() => {
@@ -420,6 +417,7 @@ const AppSidebar = () => {
         return usablePickerCategories(activePanel).map(id => byUrl.get(id)).filter((item): item is SidebarItem => !!item);
     }, [railModal, activePanel]);
     const modalActiveIndex = modalItems.findIndex(item => item.url === shownPickerMode);
+    const modalIndicatorY = useMarkedY(modalMenuRef, `${modalActiveIndex}|${modalItems.length}|${railModal}`);
     const editorKind = bindingEditorKind(activePanel, itemToEdit);
     const exitLabel = modalRailExitLabel(editorKind);
 
@@ -486,8 +484,8 @@ const AppSidebar = () => {
 
                     {/* The editor's picker categories: the rail is the picker selector now. */}
                     <div className="flex-1 flex flex-col justify-center py-2">
-                        <SidebarMenu className="relative" aria-label="Pick keys from">
-                            {modalActiveIndex !== -1 && <SlidingIndicator y={modalActiveIndex * MENU_ITEM_GAP_PX} />}
+                        <SidebarMenu ref={modalMenuRef} className={cn("relative", RAIL_MENU_SPACING)} aria-label="Pick keys from">
+                            {modalIndicatorY !== -1 && <SlidingIndicator y={modalIndicatorY} />}
                             {modalItems.map((item, index) => (
                                 <SidebarNavItem
                                     key={item.url}
@@ -560,7 +558,7 @@ const AppSidebar = () => {
 
                     {/* Main navigation - vertically centered in available space */}
                     <div ref={navCenter.boxRef} className="flex-1 flex flex-col py-2" style={{ paddingTop: NAV_BOX_PADDING_PX + navCenter.offset }}>
-                        <SidebarMenu ref={navCenter.menuRef} className="relative [@media(min-height:821px)_and_(max-height:960px)]:gap-3 [@media(max-height:820px)]:gap-2">
+                        <SidebarMenu ref={navCenter.menuRef} className={cn("relative", RAIL_MENU_SPACING)}>
                             {/* While editing, the current category is marked by weight and the origin by its own bar. */}
                             {indicatorY !== -1 && !editing && <SlidingIndicator y={indicatorY} />}
 
@@ -595,7 +593,7 @@ const AppSidebar = () => {
                             ))}
 
                             {/* Divider between top section and middle section */}
-                            <div data-spotlight-rail-rule={editing ? "" : undefined} className="mx-4 my-2 h-[1px] bg-slate-400 dark:bg-neutral-600" />
+                            <div data-spotlight-rail-rule={editing ? "" : undefined} className={RAIL_DIVIDER_CLASSES} />
 
                             {/* Middle section items (Special, Layer Keys, Mouse Keys, Tap Dances, Macros) */}
                             {middleSectionItems.map((item) => (
@@ -612,35 +610,9 @@ const AppSidebar = () => {
                                 />
                             ))}
 
-                            {/* Behaviors: its header folds the list and stands where the group's divider was. */}
-                            <SidebarMenuItem
-                                inert={railSpotlight("behaviors") === "cover"}
-                                data-spotlight={railSpotlight("behaviors")}
-                                data-rail-group-header="behaviors"
-                            >
-                                <SidebarMenuButton
-                                    asChild
-                                    size="nav"
-                                    tooltip={behaviorsCollapsed ? `Show ${BEHAVIORS_TITLE}` : `Hide ${BEHAVIORS_TITLE}`}
-                                    sidebarName="primary-nav"
-                                    className="transition-colors text-muted-foreground hover:text-sidebar-foreground"
-                                >
-                                    <button
-                                        type="button"
-                                        aria-label={BEHAVIORS_TITLE}
-                                        aria-expanded={!behaviorsCollapsed}
-                                        onClick={toggleBehaviors}
-                                        className="flex w-full items-center justify-start"
-                                    >
-                                        <div className={cn(ICON_GUTTER_CLASSES, "h-full")}>
-                                            <ChevronDown aria-hidden="true" className={cn("h-4 w-4 shrink-0 transition-transform duration-200 motion-reduce:transition-none", behaviorsCollapsed && "-rotate-90")} />
-                                        </div>
-                                        <span className={cn("truncate text-sm font-semibold", isCollapsed && "hidden")}>{BEHAVIORS_TITLE}</span>
-                                    </button>
-                                </SidebarMenuButton>
-                            </SidebarMenuItem>
+                            <div data-spotlight-rail-rule={editing ? "" : undefined} className={RAIL_DIVIDER_CLASSES} />
 
-                            {shownBehaviorItems.map((item) => (
+                            {featureItems.map((item) => (
                                 <SidebarNavItem
                                     key={item.url}
                                     item={item}
@@ -654,7 +626,7 @@ const AppSidebar = () => {
                                 />
                             ))}
 
-                            <div data-spotlight-rail-rule={editing ? "" : undefined} className="mx-4 my-2 h-[1px] bg-slate-400 dark:bg-neutral-600" />
+                            <div data-spotlight-rail-rule={editing ? "" : undefined} className={RAIL_DIVIDER_CLASSES} />
 
                             {layoutSidebarItems.map((item) => (
                                 <SidebarNavItem
@@ -674,8 +646,8 @@ const AppSidebar = () => {
 
                     {/* Footer section - Quick Start, Manual, Overlay, Settings */}
                     <div className="py-2 mb-3">
-                        <SidebarMenu className="relative">
-                            {activeFooterIndex !== -1 && !editing && <SlidingIndicator y={activeFooterIndex * MENU_ITEM_GAP_PX} />}
+                        <SidebarMenu ref={footerMenuRef} className={cn("relative", RAIL_MENU_SPACING)}>
+                            {footerIndicatorY !== -1 && !editing && <SlidingIndicator y={footerIndicatorY} />}
                             {footerItems.map((item) => (
                                 <SidebarNavItem
                                     key={item.url}

@@ -4,8 +4,8 @@ with GET_INFO byte 22 bit 0 and the 0x40/0x41 commands). Headless, 1440 x 900, l
 Run with `npm run test:e2e:app-rules`.
 
   1. ?panel=app-layers opens the App Layers panel, "0 of 64 rules", the App Layers switch on, with
-     App Layers marked on the rail under Behaviors. Folding Behaviors keeps App Layers on show;
-     ?panel=app-rules (the older name) and ?panel=more (the old More panel, now Overrides) still land.
+     App Layers marked on the rail as itself, and no More; ?panel=app-rules (the older name) and
+     ?panel=more (the old More panel, now Overrides) still land.
   2. Add a rule: empty, on, with a sample placeholder; type notepad.exe.
   3. Pick a default layer and a front layer; set one pill on and one off.
   4. After the debounce, one BEGIN/WRITE/COMMIT lands on the board with that rule (format 2, packed,
@@ -25,7 +25,7 @@ Run with `npm run test:e2e:app-rules`.
   6. Bottom bar: the section shows there too.
   6a. Bottom bar: a mouse drag along the row reorders the board, and back.
   6b. Bottom bar: the rail's App Layers item opens the panel there too.
-  7. Older firmware (?fakeBoard=old): Behaviors lists Overrides and Alt-Repeat, no App Layers; no editor.
+  7. Older firmware (?fakeBoard=old): the rail has Overrides and Alt-Repeat, no App Layers; no editor.
 
 With E2E_SHOTS=<dir>, saves editor-<theme>.png (sidebar), website-<theme>.png, editor-bottombar-<theme>.png,
 drag-<theme>.png, keyboard-drag-<theme>.png and drag-bottombar-<theme>.png (mid-drag).
@@ -170,15 +170,6 @@ def main() -> int:
             check(page.get_by_role("button", name="More", exact=True).count() == 0, f"{theme}: no More on the rail")
             item = page.get_by_role("button", name="App Layers", exact=True)
             check(item.get_attribute("aria-current") == "page", f"{theme}: App Layers marked on the rail as itself")
-            header = page.get_by_role("button", name="Behaviors", exact=True)
-            check(header.get_attribute("aria-expanded") == "true", f"{theme}: Behaviors open")
-            header.click()
-            check(header.get_attribute("aria-expanded") == "false", f"{theme}: Behaviors folded")
-            check(page.get_by_role("button", name="Combos", exact=True).count() == 0 and item.get_attribute("aria-current") == "page",
-                  f"{theme}: folded Behaviors still shows App Layers")
-            if SHOTS:
-                page.screenshot(path=os.path.join(SHOTS, f"folded-{theme}.png"), clip={"x": 0, "y": 0, "width": 760, "height": 900})
-            header.click()
             page.goto(f"{url}?fakeBoard&theme={theme}&panel=more")
             wait_connected(page)
             expect(page.get_by_role("button", name="Overrides", exact=True)).to_have_attribute("aria-current", "page", timeout=20000)
@@ -363,7 +354,7 @@ def main() -> int:
         check(page.get_by_role("button", name="App Layers", exact=True).count() == 0, "older firmware: no App Layers rail item")
         check(page.get_by_role("button", name="Overrides", exact=True).count() == 1
               and page.get_by_role("button", name="Alt-Repeat", exact=True).count() == 1,
-              "older firmware: Behaviors lists Overrides and Alt-Repeat")
+              "older firmware: the rail has Overrides and Alt-Repeat")
         context.close()
         browser.close()
 
