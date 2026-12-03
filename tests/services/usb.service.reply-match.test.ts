@@ -14,12 +14,14 @@ type Reply = { frame: Uint8Array; delayMs: number };
 /**
  * A fake board that answers bootstraps itself and every wrapped command through `respond`,
  * which returns the reports to send back and when (ms after the request). Like the firmware, it
- * answers in order: a reply never overtakes one to an earlier request.
+ * answers in order: a reply never overtakes one to an earlier request. Replies go out through
+ * one chain, each after the one before it, not on timers of their own: two timers due in the
+ * same millisecond can fire in either order, which let a reply overtake the late one before it.
  */
 function makeBoard(respond: (clientId: number, msg: Uint8Array, n: number) => Reply[]) {
     const listeners = new Set<(ev: { data: DataView }) => void>();
     const sent: Uint8Array[] = [];
-    let busyUntil = 0;
+    let outbox: Promise<void> = Promise.resolve();
     let n = 0;
     const deliver = (frame: Uint8Array) => {
         const buf = new Uint8Array(32); buf.set(frame.slice(0, 32));
@@ -43,9 +45,10 @@ function makeBoard(respond: (clientId: number, msg: Uint8Array, n: number) => Re
                 return;
             }
             for (const r of respond(clientId, msg, n++)) {
-                const at = Math.max(Date.now() + r.delayMs, busyUntil);
-                busyUntil = at;
-                setTimeout(() => deliver(r.frame), at - Date.now());
+                const due = Date.now() + r.delayMs;
+                outbox = outbox
+                    .then(() => new Promise<void>((res) => setTimeout(res, Math.max(0, due - Date.now()))))
+                    .then(() => deliver(r.frame));
             }
         }),
     };
