@@ -1,12 +1,13 @@
 import { describe, expect, it } from "vitest";
 
-import { featureSidebarItems, footerItems, layoutSidebarItems } from "@/layout/Sidebar";
+import { featureItemsFor, featureSidebarItems, footerItems, layoutSidebarItems } from "@/layout/Sidebar";
 import { getPanelTitle } from "@/layout/PanelContent";
-import { moreToolsFor } from "@/layout/SecondarySidebar/Panels/MorePanel";
 
 describe("the rail's groups", () => {
-    it("has Combos, Leaders and More in the binding group", () => {
-        expect(featureSidebarItems.map((i) => [i.title, i.url])).toEqual([["Combos", "combos"], ["Leaders", "leaders"], ["More", "more"]]);
+    it("has Combos, Leaders, Overrides, Alt-Repeat and App Layers in the binding group, and no More, Tap Dance or Macros", () => {
+        expect(featureSidebarItems.map((i) => [i.title, i.url])).toEqual([
+            ["Combos", "combos"], ["Leaders", "leaders"], ["Overrides", "overrides"], ["Alt-Repeat", "altrepeat"], ["App Layers", "app-layers"],
+        ]);
     });
 
     it("has Layouts alone in its group", () => {
@@ -18,10 +19,10 @@ describe("the rail's groups", () => {
     });
 });
 
-describe("App Layers under More", () => {
-    it("is listed only on firmware with app rules, after Overrides and Alt-Repeat", () => {
-        expect(moreToolsFor(false).map((t) => t.panel)).toEqual(["overrides", "altrepeat"]);
-        expect(moreToolsFor(true).map((t) => [t.title, t.panel])).toEqual([["Overrides", "overrides"], ["Alt-Repeat", "altrepeat"], ["App Layers", "app-layers"]]);
+describe("App Layers on the rail", () => {
+    it("is listed only on firmware with app rules, last", () => {
+        expect(featureItemsFor(false).map((t) => t.url)).toEqual(["combos", "leaders", "overrides", "altrepeat"]);
+        expect(featureItemsFor(true).map((t) => t.url)).toEqual(["combos", "leaders", "overrides", "altrepeat", "app-layers"]);
     });
 
     it("opens a panel titled App Layers", () => {
