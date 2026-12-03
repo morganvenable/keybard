@@ -105,11 +105,11 @@ SURFACES = [
     # (name, query, mode, panel position, action)
     # Picker panels in the side panel, with every More keys group open.
     *[(f"picker {n}", f"?fakeBoard&panel={n}&moreKeys", "aside", "sidebar", None)
-      for n in ("keyboard", "special", "mouse", "layers", "more", "macros", "tapdances", "qmk", "oneshot")],
+      for n in ("keyboard", "special", "mouse", "layers", "macros", "tapdances", "qmk", "oneshot")],
     ("picker pointing", "?fakeBoard=pointing&panel=pointing-automouse&moreKeys", "aside", "sidebar", None),
     # The same pickers in the bottom bar tray.
     *[(f"bottom bar {n}", f"?fakeBoard&panel={n}&moreKeys", "aside", "bottombar", None)
-      for n in ("keyboard", "special", "mouse", "layers", "more")],
+      for n in ("keyboard", "special", "mouse", "layers")],
     ("bottom bar pointing", "?fakeBoard=pointing&panel=pointing-automouse&moreKeys", "aside", "bottombar", None),
     # Panels and editors that list or show key tiles.
     *[(f"panel {n}", f"?fakeBoard&panel={n}", "aside", "sidebar", None)
@@ -130,9 +130,9 @@ SURFACES = [
 ]
 
 
-# Surfaces that draw no key tile by design (the More panel is a list of tools): they are
-# opened and listed in the coverage table but are not required to show tiles.
-NO_TILES = {"picker more", "bottom bar more"}
+# Surfaces that draw no key tile by design: they are opened and listed in the
+# coverage table but are not required to show tiles.
+NO_TILES: set[str] = set()
 
 
 def run_action(page, action):

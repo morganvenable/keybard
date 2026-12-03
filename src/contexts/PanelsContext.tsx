@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useState } from "rea
 
 import { useSidebar } from "@/components/ui/sidebar";
 import type { PickerMode } from "@/lib/bindingSpotlight";
+import { panelForLegacyName } from "@/lib/railBehaviors";
 
 interface PanelsContextType {
     activePanel: string | undefined | null;
@@ -36,7 +37,11 @@ interface PanelsContextType {
 const PanelsContext = createContext<PanelsContextType | undefined>(undefined);
 
 export const PanelsProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-    const [activePanel, setActivePanel] = useState<string | null>(null);
+    const [activePanel, setActivePanelState] = useState<string | null>(null);
+    // The old More panel is gone: anything that still names it opens Overrides.
+    const setActivePanel = useCallback<React.Dispatch<React.SetStateAction<string | null>>>((next) => {
+        setActivePanelState((prev) => panelForLegacyName(typeof next === "function" ? next(prev) : next));
+    }, []);
     const [alternativeHeader, setAlternativeHeader] = useState<boolean>(false);
     const [panelToGoBack, setPanelToGoBack] = useState<string | null>(null);
     const [itemToEdit, setItemToEdit] = useState<number | null>(null);

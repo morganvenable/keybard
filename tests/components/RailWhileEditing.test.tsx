@@ -18,7 +18,7 @@ vi.mock('@/features/trainer/OverlayDialog', () => ({ OverlayDialog: () => null, 
 beforeAll(() => {
     vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
 });
-afterEach(() => { board = null; cleanup(); for (const k of Object.keys(settings)) delete settings[k]; });
+afterEach(() => { board = null; cleanup(); window.localStorage.clear(); for (const k of Object.keys(settings)) delete settings[k]; });
 
 let panels: ReturnType<typeof usePanels>;
 const Probe = () => { panels = usePanels(); return null; };
@@ -62,7 +62,7 @@ describe('the rail while a binding editor is open', () => {
     it('does not navigate from covered rail items', () => {
         renderRail();
         openEditor('combos', 1);
-        for (const name of ['Combos', 'More', 'Leaders', 'Layouts', 'Overlay', 'Quick Start', 'Settings']) {
+        for (const name of ['Combos', 'Leaders', 'Overrides', 'Alt-Repeat', 'Behaviors', 'Layouts', 'Overlay', 'Quick Start', 'Settings']) {
             fireEvent.click(rail(name));
             expect(panels.itemToEdit).toBe(1);
             expect(panels.activePanel).toBe('combos');
@@ -85,8 +85,8 @@ describe('the rail while a binding editor is open', () => {
 
     it('navigates as before when no editor is open', () => {
         renderRail();
-        fireEvent.click(rail('More'));
-        expect(panels.activePanel).toBe('more');
+        fireEvent.click(rail('Overrides'));
+        expect(panels.activePanel).toBe('overrides');
         fireEvent.click(rail('Pointing Devices'));
         expect(panels.activePanel).toBe('pointing');
         expect(panels.pickerMode).toBe('keyboard');
@@ -116,7 +116,7 @@ describe('the rail while a binding editor is open', () => {
         expect(nudged).toHaveBeenCalledTimes(1);
         expect(panels.itemToEdit).toBe(0);
         expect(panels.activePanel).toBe('macros');
-        for (const name of ['Combos', 'More', 'Layouts', 'Settings']) {
+        for (const name of ['Combos', 'Overrides', 'Behaviors', 'Layouts', 'Settings']) {
             expect(item(name)).toHaveAttribute('data-spotlight', 'cover');
             expect(item(name)).toHaveAttribute('inert');
         }
@@ -132,46 +132,56 @@ describe('the rail while a binding editor is open', () => {
     });
 });
 
-describe('More in the rail', () => {
+describe('Behaviors in the rail', () => {
     const railNames = () => [...document.querySelectorAll('[data-sidebar="menu"] button[aria-label]')].map(b => b.getAttribute('aria-label'));
 
-    it('orders the binding group Combos, Leaders, More, with no Overrides or Alt-Repeat item', () => {
+    it('orders the group Combos, Leaders, Overrides, Alt-Repeat after its header', () => {
         board = { alt_repeat_keys: [{ keycode: 'KC_Z', alt_keycode: 'KC_Y' }] };
         renderRail();
-        const names = railNames().filter((n) => ['Combos', 'Leaders', 'Overrides', 'Alt-Repeat', 'More'].includes(n ?? ''));
-        expect(names).toEqual(['Combos', 'Leaders', 'More']);
+        const names = railNames().filter((n) => ['Behaviors', 'Combos', 'Leaders', 'Overrides', 'Alt-Repeat', 'More'].includes(n ?? ''));
+        expect(names).toEqual(['Behaviors', 'Combos', 'Leaders', 'Overrides', 'Alt-Repeat']);
     });
 
-    it('opens More', () => {
+    it('opens each editor as itself', () => {
         renderRail();
-        fireEvent.click(rail('More'));
-        expect(panels.activePanel).toBe('more');
-    });
-
-    it('goes back to the list from an editor under More', () => {
-        renderRail();
-        act(() => { panels.setActivePanel('overrides'); panels.openDetails(); });
-        expect(rail('More')).toHaveAttribute('aria-pressed', 'true');
-        fireEvent.click(rail('More'));
-        expect(panels.activePanel).toBe('more');
-    });
-
-    it('lifts More as the origin while an override or alt-repeat entry is edited', () => {
-        renderRail();
-        for (const [panel, index] of [['overrides', 1], ['altrepeat', 2]] as const) {
-            act(() => { panels.setActivePanel(panel); panels.openDetails(); });
-            openEditor(panel, index);
-            const more = rail('More').closest('li')!;
-            expect(more).toHaveAttribute('data-spotlight', 'origin');
-            expect(more).not.toHaveAttribute('inert');
-            const nudged = vi.fn();
-            window.addEventListener('keybard:binding-spotlight-nudge', nudged);
-            fireEvent.click(rail('More'));
-            window.removeEventListener('keybard:binding-spotlight-nudge', nudged);
-            expect(nudged).toHaveBeenCalledTimes(1);
+        for (const [name, panel] of [['Overrides', 'overrides'], ['Alt-Repeat', 'altrepeat'], ['Combos', 'combos']]) {
+            fireEvent.click(rail(name));
             expect(panels.activePanel).toBe(panel);
-            expect(panels.itemToEdit).toBe(index);
-            act(() => panels.handleCloseEditor());
+            expect(rail(name)).toHaveAttribute('aria-current', 'page');
         }
+    });
+
+    it('opens Overrides for anything that still names the old More panel', () => {
+        renderRail();
+        act(() => { panels.setActivePanel('more'); panels.openDetails(); });
+        expect(panels.activePanel).toBe('overrides');
+        expect(rail('Overrides')).toHaveAttribute('aria-pressed', 'true');
+    });
+
+    it('lifts the editor\'s own item as the origin while an override or alt-repeat entry is edited, folded or not', () => {
+        renderRail();
+        for (const folded of [false, true]) {
+            for (const [panel, name, index] of [['overrides', 'Overrides', 1], ['altrepeat', 'Alt-Repeat', 2]] as const) {
+                act(() => { panels.setActivePanel(panel); panels.openDetails(); });
+                openEditor(panel, index);
+                const item = rail(name).closest('li')!;
+                expect(item).toHaveAttribute('data-spotlight', 'origin');
+                expect(item).not.toHaveAttribute('inert');
+                expect(rail('Behaviors').closest('li')).toHaveAttribute('inert');
+                const nudged = vi.fn();
+                window.addEventListener('keybard:binding-spotlight-nudge', nudged);
+                fireEvent.click(rail(name));
+                window.removeEventListener('keybard:binding-spotlight-nudge', nudged);
+                expect(nudged).toHaveBeenCalledTimes(1);
+                expect(panels.activePanel).toBe(panel);
+                expect(panels.itemToEdit).toBe(index);
+                act(() => panels.handleCloseEditor());
+            }
+            if (!folded) {
+                act(() => { panels.setActivePanel(null); });
+                fireEvent.click(rail('Behaviors'));
+            }
+        }
+        window.localStorage.clear();
     });
 });

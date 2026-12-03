@@ -3,7 +3,7 @@ import AppRulesSection from "./AppRulesSection";
 
 /**
  * App Layers: the layers the board changes while an app is in front on the computer
- * (app rules on the board). Opened from the rail's More, which lists it only on
+ * (app rules on the board). On the rail under Behaviors, shown only on
  * firmware with the feature (GET_INFO byte 22 bit 0); the section itself shows
  * nothing without it.
  */

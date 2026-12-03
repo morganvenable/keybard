@@ -1,4 +1,4 @@
-import { ArrowLeft, BookOpen, Ellipsis, Keyboard, ListOrdered, LucideIcon, Mouse, PanelLeftClose, PanelLeftOpen, Piano, Rocket, Settings } from "lucide-react";
+import { AppWindow, ArrowLeft, BookOpen, ChevronDown, Keyboard, ListOrdered, LucideIcon, Mouse, PanelLeftClose, PanelLeftOpen, Piano, Rocket, Settings } from "lucide-react";
 import KeybardLogo from "@/components/icons/KeybardLogo";
 import PointingDeviceBall01Icon from "@/components/icons/PointingDeviceBall01Icon";
 import LayoutLayersIcon from "@/components/icons/LayoutLayersIcon";
@@ -8,6 +8,8 @@ import { OverlayDialog, overlayRequested } from "@/features/trainer/OverlayDialo
 import { HostSettingsSync } from "@/features/trainer/HostSettingsSync";
 
 import ComboIcon from "@/components/ComboIcon";
+import OverridesIcon from "@/components/icons/Overrides";
+import AltRepeatArrowsIcon from "@/components/icons/AltRepeatArrowsIcon";
 import { isExcludedMenu, getIconForMenu } from "@/constants/custom-ui-exclusions";
 
 import LayersDefaultIcon from "@/components/icons/LayersDefault";
@@ -31,13 +33,11 @@ import { MANUAL_URL } from "@/lib/manual";
 import { requestSettingsSection, settingsSectionForPanel } from "@/layout/SecondarySidebar/Panels/settings/anchor";
 import { useFirmwareUpdates } from "@/features/firmware/FirmwareUpdateProvider";
 import { bindingEditorKind, currentRailMode, isBindingEditorOpen, modalRailExitLabel, pickerCategoryForRail, effectivePickerMode, nudgeBindingEditor, reviewChoice, RAIL_BARS, RAIL_BAR_PARAM, usablePickerCategories } from "@/lib/bindingSpotlight";
-import { MORE_PANEL, railPanelFor } from "@/lib/morePanel";
+import { ALT_REPEAT_PANEL, APP_LAYERS_PANEL, OVERRIDES_PANEL, readBehaviorsCollapsed, writeBehaviorsCollapsed } from "@/lib/railBehaviors";
+import { hasAppRules } from "@/services/app-rules";
 
 // --- Constants ---
 const MENU_ITEM_GAP_PX = 42; // Matches Gap-4 (16px) + Button Height (26px)
-const DIVIDER_HEIGHT_PX = 17; // 1px + 2*8px (my-2)
-const FLEX_GAP_PX = 16; // Gap-4
-const DIVIDER_OFFSET = DIVIDER_HEIGHT_PX + FLEX_GAP_PX;
 
 // Keep the icon rail fixed while the surrounding sidebar animates its width.
 // Subtract the container borders so icons stay centered in the collapsed rail.
@@ -80,15 +80,24 @@ export const primarySidebarItems: SidebarItem[] = [
 const SHOW_LEADERS = true;
 
 /**
- * The binding group of the rail: Combos, Leaders, More. More holds the editors most people never need
- * (Overrides, Alt-Repeat and, on firmware with app rules, App Layers; see MorePanel), and stays marked while
- * one of them is open. Typing behavior is set up once, so it lives in Settings.
+ * The Behaviors group of the rail: what the board does with the keys you type. Each editor is its own item,
+ * marked as itself while open; the group's header folds the list (see railBehaviors.ts). App Layers shows
+ * only on firmware with app rules. Typing behavior is set up once, so it lives in Settings.
  */
-export const featureSidebarItems: SidebarItem[] = [
+export const behaviorSidebarItems: SidebarItem[] = [
     { title: "Combos", url: "combos", icon: ComboIcon },
     ...(SHOW_LEADERS ? [{ title: "Leaders", url: "leaders", icon: ListOrdered }] : []),
-    { title: "More", url: MORE_PANEL, icon: Ellipsis },
+    { title: "Overrides", url: OVERRIDES_PANEL, icon: OverridesIcon },
+    { title: "Alt-Repeat", url: ALT_REPEAT_PANEL, icon: AltRepeatArrowsIcon },
+    { title: "App Layers", url: APP_LAYERS_PANEL, icon: AppWindow },
 ];
+
+/** The Behaviors this board can use: App Layers needs firmware with app rules. */
+export function behaviorItemsFor(appLayers: boolean): SidebarItem[] {
+    return behaviorSidebarItems.filter((item) => item.url !== APP_LAYERS_PANEL || appLayers);
+}
+
+export const BEHAVIORS_TITLE = "Behaviors";
 
 // Layouts stands alone. Hardware (clusters, pointing devices, ball color) is set up once, so it lives in Settings.
 export const layoutSidebarItems: SidebarItem[] = [
@@ -183,6 +192,7 @@ const SidebarNavItem = ({
         data-spotlight={spotlight}
         data-spotlight-rail={spotlight === "lift" || spotlight === "origin" ? spotlight : undefined}
         data-spotlight-current={current ? "" : undefined}
+        data-rail-marked={isActive ? "" : undefined}
     >
         <SidebarMenuButton
             asChild
@@ -205,7 +215,7 @@ const SidebarNavItem = ({
                     </span>
                 </a>
             ) : (
-                <button type="button" aria-label={dot ? `${item.title}, ${dot}` : item.title} aria-pressed={isActive} onClick={() => onClick(item)} className="flex w-full items-center justify-start">
+                <button type="button" aria-label={dot ? `${item.title}, ${dot}` : item.title} aria-pressed={isActive} aria-current={isActive ? "page" : undefined} onClick={() => onClick(item)} className="flex w-full items-center justify-start">
                     <div className={cn(ICON_GUTTER_CLASSES, "relative h-full")}>
                         <item.icon className="h-5 w-5 shrink-0" />
                         {dot && <span aria-hidden="true" data-testid="rail-dot" className="absolute right-[calc(50%-12px)] top-[calc(50%-12px)] h-2 w-2 rounded-full bg-kb-primary ring-2 ring-sidebar" />}
@@ -261,7 +271,7 @@ const AppSidebar = () => {
         setSwapped(true);
     }
     const railSpotlight = (url: string): RailSpotlight | undefined =>
-        !editing || railModal ? undefined : railCollapse ? "cover" : pickerCategoryForRail(url, activePanel) ? "lift" : url === railPanelFor(activePanel) ? "origin" : "cover";
+        !editing || railModal ? undefined : railCollapse ? "cover" : pickerCategoryForRail(url, activePanel) ? "lift" : url === activePanel ? "origin" : "cover";
     useEffect(() => {
         if (railMode !== "collapse") return;
         const root = document.documentElement;
@@ -284,8 +294,21 @@ const AppSidebar = () => {
     // Owner review: ?railBar=flush|gap2|kiss (unset is flush).
     const railBar = useMemo(() => reviewChoice(window.location.search, RAIL_BAR_PARAM, RAIL_BARS), []);
 
-    // The editors under More (Overrides, Alt-Repeat, App Layers) are marked on the rail as More.
-    const railPanel = railPanelFor(activePanel);
+    // Each panel is marked on the rail as itself.
+    const railPanel = activePanel;
+
+    // Behaviors: folded per browser. Folded, the open item (or the editor's origin) still shows under the header.
+    const [behaviorsCollapsed, setBehaviorsCollapsed] = useState(readBehaviorsCollapsed);
+    const toggleBehaviors = useCallback(() => {
+        // While editing, the header is under the scrim and folds nothing.
+        if (editing) return;
+        setBehaviorsCollapsed((was) => {
+            writeBehaviorsCollapsed(!was);
+            return !was;
+        });
+    }, [editing]);
+    const behaviorItems = useMemo(() => behaviorItemsFor(hasAppRules(keyboard?.feature_flags5)), [keyboard?.feature_flags5]);
+    const shownBehaviorItems = behaviorsCollapsed ? behaviorItems.filter((item) => item.url === activePanel) : behaviorItems;
 
     const handleItemSelect = useCallback(
         (selected: SidebarItem) => {
@@ -303,7 +326,7 @@ const AppSidebar = () => {
                 const category = pickerCategoryForRail(item.url, activePanel);
                 if (category) setPickerMode(category);
                 // The editor's own item never leaves it: it points to the way out.
-                else if (item.url === railPanelFor(activePanel)) nudgeBindingEditor();
+                else if (item.url === activePanel) nudgeBindingEditor();
                 return;
             }
             // Panels that became cards of Settings open Settings at that card.
@@ -370,45 +393,25 @@ const AppSidebar = () => {
 
     // While editing, the rail marks the picker category in use.
     const markedPanel = editing ? shownPickerMode : railPanel;
-    const activeTopIndex = topSectionItems.findIndex((item) => item.url === markedPanel);
-    const activeMiddleIndex = middleSectionItems.findIndex((item) => item.url === markedPanel);
-    const activeFeatureIndex = featureSidebarItems.findIndex((item) => item.url === markedPanel);
-    const activeLayoutIndex = layoutSidebarItems.findIndex((item) => item.url === markedPanel);
-    const activeDynamicIndex = dynamicMenuItems.findIndex((item) => item.url === markedPanel);
     const activeFooterIndex = footerItems.findIndex((item) => item.url === markedPanel);
 
-    let indicatorY = -1;
-    if (activeTopIndex !== -1) {
-        // Top section items (Keyboard, Pointing Devices)
-        indicatorY = activeTopIndex * MENU_ITEM_GAP_PX;
-    } else if (activeDynamicIndex !== -1 && dynamicMenuItems.length > 0) {
-        // Dynamic menu items - right after Pointing Devices
-        indicatorY = (topSectionItems.length * MENU_ITEM_GAP_PX) + (activeDynamicIndex * MENU_ITEM_GAP_PX);
-    } else if (activeMiddleIndex !== -1) {
-        // Middle section items - after first divider
-        indicatorY = (topSectionItems.length * MENU_ITEM_GAP_PX)
-            + (dynamicMenuItems.length * MENU_ITEM_GAP_PX)
-            + DIVIDER_OFFSET
-            + (activeMiddleIndex * MENU_ITEM_GAP_PX);
-    } else if (activeFeatureIndex !== -1) {
-        // Feature items - after two dividers
-        indicatorY = (topSectionItems.length * MENU_ITEM_GAP_PX)
-            + (dynamicMenuItems.length * MENU_ITEM_GAP_PX)
-            + DIVIDER_OFFSET
-            + (middleSectionItems.length * MENU_ITEM_GAP_PX)
-            + DIVIDER_OFFSET
-            + (activeFeatureIndex * MENU_ITEM_GAP_PX);
-    } else if (activeLayoutIndex !== -1) {
-        // Layout items - after three dividers
-        indicatorY = (topSectionItems.length * MENU_ITEM_GAP_PX)
-            + (dynamicMenuItems.length * MENU_ITEM_GAP_PX)
-            + DIVIDER_OFFSET
-            + (middleSectionItems.length * MENU_ITEM_GAP_PX)
-            + DIVIDER_OFFSET
-            + (featureSidebarItems.length * MENU_ITEM_GAP_PX)
-            + DIVIDER_OFFSET
-            + (activeLayoutIndex * MENU_ITEM_GAP_PX);
-    }
+    // The bar sits on the marked item, measured: the main navigation tightens its spacing on short
+    // windows, and the Behaviors group folds, so item positions are not fixed.
+    const [indicatorY, setIndicatorY] = useState(-1);
+    const menuEl = navCenter.menuRef;
+    useLayoutEffect(() => {
+        const menu = menuEl.current;
+        if (!menu) return;
+        const measure = () => {
+            const marked = menu.querySelector<HTMLElement>(":scope > [data-rail-marked]");
+            setIndicatorY(marked ? marked.offsetTop : -1);
+        };
+        measure();
+        if (typeof ResizeObserver === "undefined") return;
+        const observer = new ResizeObserver(measure);
+        observer.observe(menu);
+        return () => observer.disconnect();
+    }, [menuEl, markedPanel, behaviorsCollapsed, dynamicMenuItems.length, behaviorItems.length, railModal]);
 
     // ?railMode=modal: the editor's picker categories, in rail order, with the rail's own icons.
     const modalItems = useMemo(() => {
@@ -557,7 +560,7 @@ const AppSidebar = () => {
 
                     {/* Main navigation - vertically centered in available space */}
                     <div ref={navCenter.boxRef} className="flex-1 flex flex-col py-2" style={{ paddingTop: NAV_BOX_PADDING_PX + navCenter.offset }}>
-                        <SidebarMenu ref={navCenter.menuRef} className="relative">
+                        <SidebarMenu ref={navCenter.menuRef} className="relative [@media(min-height:821px)_and_(max-height:960px)]:gap-3 [@media(max-height:820px)]:gap-2">
                             {/* While editing, the current category is marked by weight and the origin by its own bar. */}
                             {indicatorY !== -1 && !editing && <SlidingIndicator y={indicatorY} />}
 
@@ -567,7 +570,7 @@ const AppSidebar = () => {
                                     key={item.url}
                                     item={item}
                                     isActive={markedPanel === item.url}
-                                    isPreviousPanel={railPanelFor(panelToGoBack) === item.url}
+                                    isPreviousPanel={panelToGoBack === item.url}
                                     alternativeHeader={alternativeHeader && !editing}
                                     isCollapsed={isCollapsed}
                                     onClick={handleItemSelect}
@@ -582,7 +585,7 @@ const AppSidebar = () => {
                                     key={item.url}
                                     item={item}
                                     isActive={markedPanel === item.url}
-                                    isPreviousPanel={railPanelFor(panelToGoBack) === item.url}
+                                    isPreviousPanel={panelToGoBack === item.url}
                                     alternativeHeader={alternativeHeader && !editing}
                                     isCollapsed={isCollapsed}
                                     onClick={handleItemSelect}
@@ -600,7 +603,7 @@ const AppSidebar = () => {
                                     key={item.url}
                                     item={item}
                                     isActive={markedPanel === item.url}
-                                    isPreviousPanel={railPanelFor(panelToGoBack) === item.url}
+                                    isPreviousPanel={panelToGoBack === item.url}
                                     alternativeHeader={alternativeHeader && !editing}
                                     isCollapsed={isCollapsed}
                                     onClick={handleItemSelect}
@@ -609,14 +612,40 @@ const AppSidebar = () => {
                                 />
                             ))}
 
-                            <div data-spotlight-rail-rule={editing ? "" : undefined} className="mx-4 my-2 h-[1px] bg-slate-400 dark:bg-neutral-600" />
+                            {/* Behaviors: its header folds the list and stands where the group's divider was. */}
+                            <SidebarMenuItem
+                                inert={railSpotlight("behaviors") === "cover"}
+                                data-spotlight={railSpotlight("behaviors")}
+                                data-rail-group-header="behaviors"
+                            >
+                                <SidebarMenuButton
+                                    asChild
+                                    size="nav"
+                                    tooltip={behaviorsCollapsed ? `Show ${BEHAVIORS_TITLE}` : `Hide ${BEHAVIORS_TITLE}`}
+                                    sidebarName="primary-nav"
+                                    className="transition-colors text-muted-foreground hover:text-sidebar-foreground"
+                                >
+                                    <button
+                                        type="button"
+                                        aria-label={BEHAVIORS_TITLE}
+                                        aria-expanded={!behaviorsCollapsed}
+                                        onClick={toggleBehaviors}
+                                        className="flex w-full items-center justify-start"
+                                    >
+                                        <div className={cn(ICON_GUTTER_CLASSES, "h-full")}>
+                                            <ChevronDown aria-hidden="true" className={cn("h-4 w-4 shrink-0 transition-transform duration-200 motion-reduce:transition-none", behaviorsCollapsed && "-rotate-90")} />
+                                        </div>
+                                        <span className={cn("truncate text-sm font-semibold", isCollapsed && "hidden")}>{BEHAVIORS_TITLE}</span>
+                                    </button>
+                                </SidebarMenuButton>
+                            </SidebarMenuItem>
 
-                            {featureSidebarItems.map((item) => (
+                            {shownBehaviorItems.map((item) => (
                                 <SidebarNavItem
                                     key={item.url}
                                     item={item}
                                     isActive={markedPanel === item.url}
-                                    isPreviousPanel={railPanelFor(panelToGoBack) === item.url}
+                                    isPreviousPanel={panelToGoBack === item.url}
                                     alternativeHeader={alternativeHeader && !editing}
                                     isCollapsed={isCollapsed}
                                     onClick={handleItemSelect}
@@ -632,7 +661,7 @@ const AppSidebar = () => {
                                     key={item.url}
                                     item={item}
                                     isActive={markedPanel === item.url}
-                                    isPreviousPanel={railPanelFor(panelToGoBack) === item.url}
+                                    isPreviousPanel={panelToGoBack === item.url}
                                     alternativeHeader={alternativeHeader && !editing}
                                     isCollapsed={isCollapsed}
                                     onClick={handleItemSelect}

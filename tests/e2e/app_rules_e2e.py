@@ -4,9 +4,8 @@ with GET_INFO byte 22 bit 0 and the 0x40/0x41 commands). Headless, 1440 x 900, l
 Run with `npm run test:e2e:app-rules`.
 
   1. ?panel=app-layers opens the App Layers panel, "0 of 64 rules", the App Layers switch on, with
-     More marked on the rail (App Layers has no rail item of its own). More lists Overrides,
-     Alt-Repeat and App Layers, and its App Layers entry opens the panel again; ?panel=app-rules
-     (the older name) opens it too.
+     App Layers marked on the rail under Behaviors. Folding Behaviors keeps App Layers on show;
+     ?panel=app-rules (the older name) and ?panel=more (the old More panel, now Overrides) still land.
   2. Add a rule: empty, on, with a sample placeholder; type notepad.exe.
   3. Pick a default layer and a front layer; set one pill on and one off.
   4. After the debounce, one BEGIN/WRITE/COMMIT lands on the board with that rule (format 2, packed,
@@ -25,8 +24,8 @@ Run with `npm run test:e2e:app-rules`.
      Website with its whole site, without this browser remembering it.
   6. Bottom bar: the section shows there too.
   6a. Bottom bar: a mouse drag along the row reorders the board, and back.
-  6b. Bottom bar: More lists App Layers too.
-  7. Older firmware (?fakeBoard=old): More lists Overrides and Alt-Repeat, no App Layers; no editor.
+  6b. Bottom bar: the rail's App Layers item opens the panel there too.
+  7. Older firmware (?fakeBoard=old): Behaviors lists Overrides and Alt-Repeat, no App Layers; no editor.
 
 With E2E_SHOTS=<dir>, saves editor-<theme>.png (sidebar), website-<theme>.png, editor-bottombar-<theme>.png,
 drag-<theme>.png, keyboard-drag-<theme>.png and drag-bottombar-<theme>.png (mid-drag).
@@ -168,20 +167,23 @@ def main() -> int:
             switch = page.get_by_role("group", name="App Layers", exact=True)
             check(switch.locator("button[aria-pressed='true']").inner_text() == "ON", f"{theme}: App Layers on")
             check(page.locator("[data-app-layers-panel]").count() == 1, f"{theme}: in the App Layers panel")
-            more = page.get_by_role("button", name="More", exact=True)
-            check(page.get_by_role("button", name="App Layers", exact=True).count() == 0, f"{theme}: no App Layers rail item")
-            check(more.get_attribute("aria-pressed") == "true", f"{theme}: More marked on the rail")
-            more.click()
-            tools = page.locator("[data-more-tool]")
-            expect(tools.first).to_be_visible()
-            names = tools.evaluate_all("es => es.map(e => e.dataset.moreTool)")
-            check(names == ["overrides", "altrepeat", "app-layers"], f"{theme}: More lists {names}")
+            check(page.get_by_role("button", name="More", exact=True).count() == 0, f"{theme}: no More on the rail")
+            item = page.get_by_role("button", name="App Layers", exact=True)
+            check(item.get_attribute("aria-current") == "page", f"{theme}: App Layers marked on the rail as itself")
+            header = page.get_by_role("button", name="Behaviors", exact=True)
+            check(header.get_attribute("aria-expanded") == "true", f"{theme}: Behaviors open")
+            header.click()
+            check(header.get_attribute("aria-expanded") == "false", f"{theme}: Behaviors folded")
+            check(page.get_by_role("button", name="Combos", exact=True).count() == 0 and item.get_attribute("aria-current") == "page",
+                  f"{theme}: folded Behaviors still shows App Layers")
             if SHOTS:
-                page.screenshot(path=os.path.join(SHOTS, f"more-{theme}.png"), clip={"x": 0, "y": 0, "width": 760, "height": 900})
-            page.locator("[data-more-tool='app-layers']").click()
+                page.screenshot(path=os.path.join(SHOTS, f"folded-{theme}.png"), clip={"x": 0, "y": 0, "width": 760, "height": 900})
+            header.click()
+            page.goto(f"{url}?fakeBoard&theme={theme}&panel=more")
+            wait_connected(page)
+            expect(page.get_by_role("button", name="Overrides", exact=True)).to_have_attribute("aria-current", "page", timeout=20000)
+            page.get_by_role("button", name="App Layers", exact=True).click()
             expect(section).to_be_visible()
-            check(page.locator("[data-app-layers-panel]").count() == 1 and more.get_attribute("aria-pressed") == "true",
-                  f"{theme}: More's App Layers opens the panel, More still marked")
             page.goto(f"{url}?fakeBoard&theme={theme}&panel=app-rules")
             wait_connected(page)
             expect(section).to_be_visible(timeout=20000)
@@ -343,12 +345,11 @@ def main() -> int:
             wait_first(page, NOTEPAD_ID)
             check(first_ids(page) == [NOTEPAD_ID, CAD_ONSHAPE_ID], f"{theme}: bottom bar drag back")
             # 6b.
-            page.get_by_role("button", name="More", exact=True).click()
-            expect(page.locator("[data-more-tool='app-layers']")).to_be_visible()
-            check(page.locator("[data-more-tool]").count() == 3, f"{theme}: bottom bar More lists the three editors")
-            if SHOTS:
-                page.wait_for_timeout(200)
-                page.screenshot(path=os.path.join(SHOTS, f"more-bottombar-{theme}.png"))
+            page.get_by_role("button", name="Combos", exact=True).click()
+            page.get_by_role("button", name="App Layers", exact=True).click()
+            expect(section).to_be_visible()
+            check(page.get_by_role("button", name="App Layers", exact=True).get_attribute("aria-current") == "page",
+                  f"{theme}: bottom bar: the rail's App Layers opens the panel")
             check(not errors, f"{theme}: no page errors {errors}")
             context.close()
 
@@ -360,10 +361,9 @@ def main() -> int:
         page.wait_for_timeout(2500)
         check(page.locator("[data-app-rules]").count() == 0, "older firmware: no App Layers editor in Layer Keys")
         check(page.get_by_role("button", name="App Layers", exact=True).count() == 0, "older firmware: no App Layers rail item")
-        page.get_by_role("button", name="More", exact=True).click()
-        expect(page.locator("[data-more-tool]").first).to_be_visible()
-        names = page.locator("[data-more-tool]").evaluate_all("es => es.map(e => e.dataset.moreTool)")
-        check(names == ["overrides", "altrepeat"], f"older firmware: More lists {names}, no App Layers")
+        check(page.get_by_role("button", name="Overrides", exact=True).count() == 1
+              and page.get_by_role("button", name="Alt-Repeat", exact=True).count() == 1,
+              "older firmware: Behaviors lists Overrides and Alt-Repeat")
         context.close()
         browser.close()
 
