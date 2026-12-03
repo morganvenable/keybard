@@ -119,44 +119,42 @@ describe("readBoardStatus", () => {
 describe("the rows and the copied text", () => {
     const status = (over: Partial<BoardStatus> = {}): BoardStatus => ({ build: "svalboard/either:sval @ x4.6.7", ...parseStatusState(HARDWARE)!, ...over });
 
-    it("groups the report plainly, one short value per row", () => {
+    it("groups the report with the typed report's labels and wording", () => {
         const groups = statusGroups(status());
-        expect(groups.map((g) => g.title)).toEqual(["Firmware", "Pointing", "Auto Mouse", "Computer", "Scanning", "Power"]);
+        expect(groups.map((g) => g.title)).toEqual(["Firmware", "Pointers", "Mouse Layer", "Computer", "BOOST", "Scanning", "Idle power"]);
         const row = (label: string) => groups.flatMap((g) => g.rows).find((r) => r.label === label)?.value;
         expect(row("Build")).toBe("svalboard/either:sval @ x4.6.7");
-        expect(row("Left CPI")).toBe("800");
-        expect(row("Left Scroll Mode")).toBe("On");
-        expect(row("Right Scroll Mode")).toBe("Off");
+        expect(row("Left Ptr CPI")).toBe("800");
+        expect(row("Left Ptr Scroll")).toBe("yes");
+        expect(row("Right Ptr Scroll")).toBe("no");
         expect(row("Detected OS")).toBe("Windows");
-        // Short enough for one line in a narrow panel.
-        for (const g of groups) for (const r of g.rows) if (r.label !== "Build") expect(r.value.length, r.label).toBeLessThanOrEqual(24);
-        expect(row("Timeout")).toBe("500 ms");
-        expect(row("Turned on by")).toBe("Both pointers");
-        expect(row("Scan period")).toBe("Unpaced");
-        expect(row("Light idle")).toBe("Never");
+        expect(row("Mouse Layer Timeout")).toBe("500 ms");
+        expect(row("Scan period")).toBe("0 µs");
+        expect(row("Light idle")).toMatch(/^\d+ ms after \d+ ms$/);
+        expect(row("Deep idle")).toMatch(/^\d+ ms after \d+ s$/);
         expect(row("Measured frame")).toBe("2656 µs");
-        expect(row("Power saving")).toBe("None");
-        expect(row("State now")).toBe("Active");
+        expect(row("Optical debounce")).toMatch(/^(on|off)$/);
+        expect(row("Pointer rest")).toBe("off");
         expect(row("Clock now")).toBe("125 MHz");
         expect(row("Settings")).toBeUndefined();
-        expect(row("Boost keys")).toBeUndefined();
     });
 
-    it("says when axis lock isn't used, and shows storage problems and Boost", () => {
+    it("shows storage problems, BOOST and the idle flags", () => {
         const groups = statusGroups(status({ macMode: true, hostOs: 3, storageReset: true, writeFailed: true, boostMult: 3, boostToggled: [false, true, false], idleFlags: 0x09 }));
         const row = (label: string) => groups.flatMap((g) => g.rows).find((r) => r.label === label)?.value;
-        expect(row("Axis scroll lock")).toBe("On, unused on Mac");
-        expect(row("Settings")).toBe("Reset: storage unreadable");
-        expect(row("Saving")).toBe("Fails until a restart");
-        expect(row("Boost")).toBe("3x");
-        expect(row("Boost keys")).toBe("3x toggled");
-        expect(row("Power saving")).toBe("Pointer rest, Low clock");
+        expect(row("Is Mac")).toBe("1");
+        expect(row("Settings")).toBe("Reset: storage could not be read. Reload your layout file.");
+        expect(row("Saving")).toMatch(/^Can't be saved right now/);
+        expect(row("BOOST tg[2,3,5]")).toBe("0,1,0");
+        expect(row("BOOST mult")).toBe("3");
+        expect(row("Pointer rest")).toBe("on");
+        expect(row("Low clock in deep idle")).toMatch(/^on \(\d+ MHz\)$/);
     });
 
     it("copies as plain text: a heading per group, a line per row", () => {
         const text = statusText(status());
-        expect(text.split("\n").slice(0, 4)).toEqual(["Svalboard status report", "", "Firmware", "Build: svalboard/either:sval @ x4.6.7"]);
-        expect(text).toContain("Pointing\nLeft CPI: 800\nLeft Scroll Mode: On\n");
+        expect(text.split("\n").slice(0, 4)).toEqual(["Device status", "", "Firmware", "Build: svalboard/either:sval @ x4.6.7"]);
+        expect(text).toContain("Pointers\nLeft Ptr Scroll: yes\nLeft Ptr CPI: 800\n");
         expect(text).not.toMatch(/[<>*_`]/); // no markup to garble in Discord
     });
 });

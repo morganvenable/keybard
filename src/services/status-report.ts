@@ -126,8 +126,9 @@ export async function readBoardStatus(send: StatusSend): Promise<BoardStatus | n
 }
 
 export const OS_NAMES: Record<number, string> = { 1: "Linux", 2: "Windows", 3: "macOS", 4: "iOS" };
-const onOff = (v: boolean) => (v ? "On" : "Off");
-const STAGES = ["Active", "Light idle", "Deep idle"];
+// The old typed report's words: yes/no for the pointer and mouse settings, on/off for the power ones.
+const yesNo = (v: boolean) => (v ? "yes" : "no");
+const onOff = (v: boolean) => (v ? "on" : "off");
 
 export interface StatusRow {
     label: string;
@@ -140,84 +141,87 @@ export interface StatusGroup {
 }
 
 /**
- * The report as plain groups of rows: what the page shows and Copy writes. One
- * fact per row, so each value stays one short line in a narrow panel.
+ * The report as plain groups of rows: what the page shows and Copy writes.
+ * Labels and wording follow the typed report (SV_OUTPUT_STATUS), units
+ * shown properly.
  */
 export function statusGroups(s: BoardStatus): StatusGroup[] {
-    const toggled = ["2x", "3x", "5x"].filter((_, i) => s.boostToggled[i]).map((x) => `${x} toggled`);
-    const held = ["2x", "3x", "5x"].filter((_, i) => s.boostHeld[i] > 0).map((x) => `${x} held`);
-    const boostKeys = [...toggled, ...held];
-    const after = (v: number, unit: string) => (v === 0 ? "Never" : `After ${v} ${unit}`);
-    const idle = [
-        [0x01, "Pointer rest"], [0x02, "RGB dim"], [0x04, "CPU sleep"], [0x08, "Low clock"], [0x10, "Long naps"],
-    ].filter(([bit]) => s.idleFlags & (bit as number)).map(([, name]) => name as string);
     const storage: StatusRow[] = [];
-    if (s.storageReset) storage.push({ label: "Settings", value: "Reset: storage unreadable" });
-    if (s.writeFailed) storage.push({ label: "Saving", value: "Fails until a restart" });
+    if (s.storageReset) storage.push({ label: "Settings", value: "Reset: storage could not be read. Reload your layout file." });
+    if (s.writeFailed) storage.push({ label: "Saving", value: "Can't be saved right now: changes will be lost on restart. Unplug and reconnect, then check again." });
+    const flag = (bit: number) => onOff((s.idleFlags & bit) !== 0);
     return [
         { title: "Firmware", rows: [{ label: "Build", value: s.build || "Not reported" }, ...storage] },
         {
-            title: "Pointing",
+            title: "Pointers",
             rows: [
-                { label: "Left CPI", value: String(s.left.cpi) },
-                { label: "Left Scroll Mode", value: onOff(s.left.scroll) },
-                { label: "Right CPI", value: String(s.right.cpi) },
-                { label: "Right Scroll Mode", value: onOff(s.right.scroll) },
-                { label: "Natural scroll", value: onOff(s.naturalScroll) },
-                { label: "Axis scroll lock", value: s.axisLock && s.macMode ? "On, unused on Mac" : onOff(s.axisLock) },
-                { label: "Boost", value: s.boostMult > 1 ? `${s.boostMult}x` : "Off" },
-                ...(boostKeys.length ? [{ label: "Boost keys", value: boostKeys.join(", ") }] : []),
+                { label: "Left Ptr Scroll", value: yesNo(s.left.scroll) },
+                { label: "Left Ptr CPI", value: String(s.left.cpi) },
+                { label: "Right Ptr Scroll", value: yesNo(s.right.scroll) },
+                { label: "Right Ptr CPI", value: String(s.right.cpi) },
+                { label: "Axis Scroll Lock", value: yesNo(s.axisLock) },
+                { label: "Natural Scroll", value: yesNo(s.naturalScroll) },
             ],
         },
         {
-            title: "Auto Mouse",
+            title: "Mouse Layer",
             rows: [
-                { label: "Auto Mouse", value: onOff(s.autoMouse) },
-                { label: "Turned on by", value: s.left.autoMouse && s.right.autoMouse ? "Both pointers" : s.left.autoMouse ? "Left pointer" : s.right.autoMouse ? "Right pointer" : "Neither pointer" },
-                { label: "Timeout", value: s.autoMouseTimeoutMs === null ? "None" : `${s.autoMouseTimeoutMs} ms` },
+                { label: "Mouse Layer", value: yesNo(s.autoMouse) },
+                { label: "Mouse Layer left", value: yesNo(s.left.autoMouse) },
+                { label: "Mouse Layer right", value: yesNo(s.right.autoMouse) },
+                { label: "Mouse Layer Timeout", value: s.autoMouseTimeoutMs === null ? "none" : `${s.autoMouseTimeoutMs} ms` },
             ],
         },
         {
             title: "Computer",
             rows: [
                 { label: "Detected OS", value: OS_NAMES[s.hostOs] ?? "Not known" },
-                { label: "Mac mode", value: onOff(s.macMode) },
+                { label: "Is Mac", value: s.macMode ? "1" : "0" },
+            ],
+        },
+        {
+            title: "BOOST",
+            rows: [
+                { label: "BOOST hold[2,3,5]", value: s.boostHeld.join(",") },
+                { label: "BOOST tg[2,3,5]", value: s.boostToggled.map((t) => (t ? 1 : 0)).join(",") },
+                { label: "BOOST mult", value: String(s.boostMult) },
             ],
         },
         {
             title: "Scanning",
             rows: [
-                { label: "Hardware revision", value: s.hwRevB ? "B (FlipFET)" : "A" },
-                { label: "Wait before read", value: `${s.prewaitUs} µs` },
-                { label: "Wait after read", value: `${s.postwaitUs} µs` },
+                { label: "HW rev", value: s.hwRevB ? "B (flipfet)" : "A" },
+                { label: "Scan timing pre", value: `${s.prewaitUs} µs` },
+                { label: "Scan timing post", value: `${s.postwaitUs} µs` },
                 { label: "Optical debounce", value: onOff(s.opticalDebounce) },
-                { label: "Scan period", value: s.periodUs ? `${s.periodUs} µs` : "Unpaced" },
+                { label: "Scan period", value: `${s.periodUs} µs` },
+                { label: "Light idle", value: `${s.idlePeriodMs} ms after ${s.idleAfterMs} ms` },
+                { label: "Deep idle", value: `${s.deepPeriodMs} ms after ${s.deepAfterS} s` },
                 { label: "Measured frame", value: `${s.frameUs} µs` },
-                { label: "LED on time", value: `${s.ledUs} µs` },
+                { label: "LED on", value: `${s.ledUs} µs` },
+                { label: "Stage", value: String(s.stage) },
             ],
         },
         {
-            title: "Power",
+            title: "Idle power",
             rows: [
-                { label: "Light idle", value: after(s.idleAfterMs, "ms") },
-                { label: "Light idle frame", value: `${s.idlePeriodMs} ms` },
-                { label: "Deep idle", value: after(s.deepAfterS, "s") },
-                { label: "Deep idle frame", value: `${s.deepPeriodMs} ms` },
-                { label: "Deep idle clock", value: `${s.deepMhz} MHz` },
-                { label: "Power saving", value: idle.length ? idle.join(", ") : "None" },
-                { label: "State now", value: STAGES[s.stage] ?? `Stage ${s.stage}` },
+                { label: "Pointer rest", value: flag(0x01) },
+                { label: "RGB dim", value: flag(0x02) },
+                { label: "CPU sleep", value: flag(0x04) },
+                { label: "Low clock in deep idle", value: `${flag(0x08)} (${s.deepMhz} MHz)` },
+                { label: "Long naps", value: flag(0x10) },
                 { label: "Clock now", value: `${s.clockMhz} MHz` },
             ],
         },
     ];
 }
 
-/** What Keybard and support call it: the row, the dialog's title and the copied text's first line. */
-export const STATUS_REPORT_NAME = "Status report";
+/** What Keybard and support call it: the row, the dialog's title. */
+export const STATUS_REPORT_NAME = "Device Status";
 
 /** Plain text for pasting into Discord: one line per row, a heading per group. */
 export function statusText(s: BoardStatus): string {
-    const lines = [`Svalboard ${STATUS_REPORT_NAME.toLowerCase()}`];
+    const lines = ["Device status"];
     for (const g of statusGroups(s)) {
         lines.push("", g.title);
         for (const r of g.rows) lines.push(`${r.label}: ${r.value}`);

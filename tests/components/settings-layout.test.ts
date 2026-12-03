@@ -109,13 +109,13 @@ describe('the page a board shows', () => {
         expect(debugRow(shownPage({ debugConsole: false }))).toBe(false);
     });
 
-    it('has the Board status row only when the board has the status report, in About after Keybard', () => {
+    it('has the Device Status row only when the board has the status report, in About after Keybard', () => {
         const statusRow = (page: ReturnType<typeof shownPage>) => page.find((s) => s.id === 'about')!.rows.some((r) => 'block' in r && r.block === 'status');
         expect(statusRow(shownPage({ debugConsole: false, statusReport: true }))).toBe(true);
         expect(statusRow(shownPage({ debugConsole: false }))).toBe(false);
         const about = shownPage({ debugConsole: true, statusReport: true }).find((s) => s.id === 'about')!.rows;
         expect(about.slice(0, 3)).toEqual([{ block: 'about' }, { block: 'status' }, { block: 'debug' }]);
-        for (const query of ['board status', 'output status', 'support']) {
+        for (const query of ['device status', 'board status', 'output status', 'support']) {
             expect(searchSettings(shownPage({ debugConsole: false }), query, lookup)?.get('about')?.rows.has('block:status') ?? false).toBe(false);
             expect(searchSettings(shownPage({ debugConsole: false, statusReport: true }), query, lookup)?.get('about')?.rows.has('block:status')).toBe(true);
         }

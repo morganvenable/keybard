@@ -1,4 +1,4 @@
-// Settings > About > Status report: a dialog that reads the board when it
+// Settings > About > Device Status: a dialog that reads the board when it
 // opens, reads it again on Read again, and copies the report as plain text.
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -54,12 +54,12 @@ describe("StatusReportDialog", () => {
 
     it("reads the board when it opens: a loading line, then grouped rows", async () => {
         render(dialog());
-        expect(screen.getByRole("dialog", { name: "Status report" })).toBeTruthy();
+        expect(screen.getByRole("dialog", { name: "Device Status" })).toBeTruthy();
         expect(screen.getByText(STATUS_REPORT_READING)).toBeTruthy();
         expect((screen.getByTestId("status-report-copy") as HTMLButtonElement).disabled).toBe(true);
         expect(await screen.findByText("1200")).toBeTruthy();
         expect(screen.queryByText(STATUS_REPORT_READING)).toBeNull();
-        expect(screen.getByRole("region", { name: "Pointing" })).toBeTruthy();
+        expect(screen.getByRole("region", { name: "Pointers" })).toBeTruthy();
         expect(screen.getAllByText("90 µs").length).toBe(2);
         expect(mocks.reads).toBe(1);
     });
@@ -81,7 +81,7 @@ describe("StatusReportDialog", () => {
         vi.useFakeTimers();
         await act(async () => { fireEvent.click(screen.getByTestId("status-report-copy")); });
         expect(writeText).toHaveBeenCalledWith(statusText(sample(1200)));
-        expect(statusText(sample(1200)).split("\n")[0]).toBe("Svalboard status report");
+        expect(statusText(sample(1200)).split("\n")[0]).toBe("Device status");
         expect(screen.getByTestId("status-report-copy").textContent).toBe("Copied");
         act(() => { vi.advanceTimersByTime(COPIED_MS); });
         expect(screen.getByTestId("status-report-copy").textContent).toBe("Copy");

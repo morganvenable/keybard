@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Check, Copy } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useKeyboard } from "@/contexts/KeyboardContext";
 import { keyboardService } from "@/services/keyboard.service";
 import { STATUS_REPORT_NAME, hasStatusReport, statusGroups, statusText, type BoardStatus } from "@/services/status-report";
@@ -10,11 +10,10 @@ import type { SettingDefinition } from "@/types/settings.types";
 export const STATUS_REPORT_ROW: SettingDefinition = {
     name: "status-report",
     label: STATUS_REPORT_NAME,
-    description: "Firmware and settings, to share with support",
+    description: "Firmware and settings for support",
     type: "action",
     action: "open-status-report",
 };
-export const STATUS_REPORT_DESCRIPTION = "What your keyboard runs now.";
 export const STATUS_REPORT_READING = "Reading your keyboard…";
 export const STATUS_REPORT_READ_FAILED = "Couldn't read your keyboard.";
 export const STATUS_REPORT_DISCONNECTED = "Your keyboard isn't connected.";
@@ -93,6 +92,7 @@ const StatusReportDialog: React.FC<{ open: boolean; onOpenChange: (open: boolean
                 ref={contentRef}
                 className="flex flex-col gap-4 overflow-hidden sm:max-w-md"
                 data-status-report
+                aria-describedby={undefined}
                 // A report to read: focus the dialog itself, not the first button.
                 onOpenAutoFocus={(e) => {
                     e.preventDefault();
@@ -107,7 +107,6 @@ const StatusReportDialog: React.FC<{ open: boolean; onOpenChange: (open: boolean
             >
                 <DialogHeader className="shrink-0 pr-6">
                     <DialogTitle>{STATUS_REPORT_NAME}</DialogTitle>
-                    <DialogDescription>{STATUS_REPORT_DESCRIPTION}</DialogDescription>
                 </DialogHeader>
                 <div className="-mx-6 min-h-0 flex-1 overflow-y-auto border-y border-kb-gray-border px-6 py-3" data-testid="status-report-body">
                     {!status && !problem && (
@@ -123,7 +122,7 @@ const StatusReportDialog: React.FC<{ open: boolean; onOpenChange: (open: boolean
                             {statusGroups(status).map((group) => (
                                 <section key={group.title} aria-label={group.title} className="flex flex-col gap-1">
                                     <h3 className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{group.title}</h3>
-                                    <dl className="grid grid-cols-[minmax(7rem,9rem)_minmax(0,1fr)] gap-x-3 gap-y-1">
+                                    <dl className="grid grid-cols-[minmax(7rem,11rem)_minmax(0,1fr)] gap-x-3 gap-y-1">
                                         {group.rows.map((row) => (
                                             <React.Fragment key={row.label}>
                                                 <dt className="text-muted-foreground">{row.label}</dt>

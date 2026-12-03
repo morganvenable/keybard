@@ -128,7 +128,7 @@ export const SETTINGS_PAGE: SettingsSection[] = [
             { setting: "scan-lab", label: "Scan Lab", description: "Measure key scanning and sensor timing." },
             { setting: "key-proof-sheet", label: "Key proof sheet", description: "Every key rendering at every size, for visual checks." },
         ],
-        summary: "Version, status report, manual, community and developer tools",
+        summary: "Version, device status, manual, community and developer tools",
     },
 ];
 
