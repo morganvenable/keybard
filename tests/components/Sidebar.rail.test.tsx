@@ -31,7 +31,9 @@ describe('the rail holds what is used while editing', () => {
         renderRail();
         const names = screen.getAllByRole('button').map((b) => b.getAttribute('aria-label'));
         for (const gone of ['Typing Behavior', 'Typing behavior', 'Hardware', 'Clusters']) expect(names).not.toContain(gone);
-        expect(names.indexOf('Overlay')).toBe(names.indexOf('Layouts') + 1);
+        // Layouts stands alone; Overlay is in the footer, between Manual (a link) and Settings.
+        const footer = [...document.querySelectorAll('[data-sidebar="menu"] [aria-label]')].map((el) => el.getAttribute('aria-label'));
+        expect(footer.slice(footer.indexOf('Layouts'))).toEqual(['Layouts', 'Quick Start', 'Manual', 'Overlay', 'Settings']);
     });
 
     it('has no About item: About is a card of Settings', () => {
@@ -40,6 +42,52 @@ describe('the rail holds what is used while editing', () => {
         expect(names).not.toContain('About');
         expect(screen.queryByRole('button', { name: 'About' })).toBeNull();
         expect(names.indexOf('Settings')).toBeGreaterThan(names.indexOf('Quick Start'));
+    });
+});
+
+describe('the binding group', () => {
+    const railNames = () => [...document.querySelectorAll('[data-sidebar="menu"] button[aria-label]')].map((b) => b.getAttribute('aria-label'));
+
+    it('lists Combos, Leaders, Overrides, Alt-Repeat and App Layers after Macro Keys, with no More', () => {
+        deepLink.keyboard = { name: 'demo', feature_flags5: 1 };
+        renderRail();
+        const names = railNames();
+        const start = names.indexOf('Macro Keys') + 1;
+        expect(names.slice(start, start + 6)).toEqual(['Combos', 'Leaders', 'Overrides', 'Alt-Repeat', 'App Layers', 'Layouts']);
+        expect(names).not.toContain('More');
+        deepLink.keyboard = null;
+    });
+
+    it('has no App Layers item on firmware without app rules', () => {
+        deepLink.keyboard = { name: 'demo', feature_flags5: 0 };
+        renderRail();
+        expect(screen.queryByRole('button', { name: 'App Layers' })).toBeNull();
+        expect(screen.getByRole('button', { name: 'Alt-Repeat' })).toBeTruthy();
+        deepLink.keyboard = null;
+    });
+
+    it.each([['overrides', 'Overrides'], ['altrepeat', 'Alt-Repeat'], ['app-layers', 'App Layers'], ['combos', 'Combos']])('marks %s as itself', (panel, name) => {
+        deepLink.keyboard = { name: 'demo', feature_flags5: 1 };
+        panels.activePanel = panel;
+        panels.open = true;
+        renderRail();
+        const item = screen.getByRole('button', { name });
+        expect(item).toHaveAttribute('aria-pressed', 'true');
+        expect(item).toHaveAttribute('aria-current', 'page');
+        expect(document.querySelectorAll('[aria-current="page"]')).toHaveLength(1);
+        deepLink.keyboard = null;
+    });
+
+    it.each([['overrides', 'overrides'], ['altrepeat', 'altrepeat'], ['app-layers', 'app-layers'], ['app-rules', 'app-layers'], ['more', 'overrides']])('?panel=%s opens %s', (panel, opened) => {
+        deepLink.keyboard = { name: 'demo' };
+        _resetPointingDemoForTests();
+        window.history.replaceState(null, '', `/keybard/?panel=${panel}`);
+        render(<PointingDeepLink />);
+        expect(panels.setActivePanel).toHaveBeenCalledWith(opened);
+        expect(panels.openDetails).toHaveBeenCalled();
+        window.history.replaceState(null, '', '/');
+        _resetPointingDemoForTests();
+        deepLink.keyboard = null;
     });
 });
 

@@ -28,8 +28,8 @@ if sys.platform == 'win32':
     _flags = os.environ.get('QTWEBENGINE_CHROMIUM_FLAGS', '').split()
     os.environ['QTWEBENGINE_CHROMIUM_FLAGS'] = ' '.join(_flags + [f for f in WINDOWS_CHROMIUM_FLAGS if f not in _flags])
 
-from PySide6.QtCore import Qt, QTimer, QUrl, Signal, QObject, QStandardPaths, QLockFile, QSize, QPoint, QPointF
-from PySide6.QtGui import QAction, QActionGroup, QColor, QIcon, QPainter, QPen, QPixmap
+from PySide6.QtCore import Qt, QTimer, QUrl, Signal, QObject, QStandardPaths, QLockFile, QSize, QPoint, QPointF, QRectF
+from PySide6.QtGui import QAction, QActionGroup, QColor, QIcon, QPainter, QPen, QPixmap, QPolygonF
 from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon, QWidget, QToolButton, QHBoxLayout
 from PySide6.QtWebEngineWidgets import QWebEngineView
 from PySide6.QtWebEngineCore import QWebEnginePage, QWebEngineSettings, QWebEngineScript
@@ -41,12 +41,16 @@ from .host_pointing import demo_motion
 from .colors import ColorsPanel
 from .modifiers import ModifierReader, MODIFIER_NOTE
 from .keyboard_layout import ForegroundHook, LayoutReader
+from .foreground import app_key, foreground_window
+from .address_bar import TimedReader, is_browser
+from .site_rules import PENDING, SiteWatcher, choose_id
 from .server import REMOTE_ORIGINS, load_paranoid_page, make_server, web_base_problem
 from .build import build_info, build_label
 from .handoff import hand_off, REFUSED
 from .browser import open_contained
 from .macos import float_window, hide_dock_icon, is_mac
 from . import backdrop, ontop
+from .log import log, set_file as set_log_file
 
 
 class Bridge(QObject):
@@ -56,6 +60,18 @@ class Bridge(QObject):
 class LocalPage(QWebEnginePage):
     def acceptNavigationRequest(self, url, kind, main):
         return url.scheme() in ('http', 'about') and (url.scheme() == 'about' or (url.host() == '127.0.0.1' and url.port() == self.parent().host_port))
+
+    logged = None
+
+    def javaScriptConsoleMessage(self, level, message, line, source):
+        """The overlay page's warnings and errors go to the Host's log (log.py); the same one
+        repeated within 10 s is logged once."""
+        if level == QWebEnginePage.JavaScriptConsoleMessageLevel.InfoMessageLevel: return
+        now = time.monotonic()
+        if self.logged and self.logged[0] == message and now - self.logged[1] < 10: return
+        self.logged = (message, now)
+        kind = 'error' if level == QWebEnginePage.JavaScriptConsoleMessageLevel.ErrorMessageLevel else 'warning'
+        log(f'overlay page {kind}: {message[:300]} ({QUrl(source).path() or "page"}:{line})')
 
 
 def prepare_overlay_window(widget, platform=None):
@@ -97,6 +113,9 @@ class Surface(QWebEngineView):
         self.setStyleSheet('background:transparent')
         page = LocalPage(self)
         self.setPage(page)
+        # A renderer that crashed or was killed leaves the overlay empty for good: load it again.
+        page.renderProcessTerminated.connect(self.renderer_gone)
+        self.renderer_losses = []
         page.setBackgroundColor(QColor(Qt.transparent))
         native = QWebEngineScript()
         native.setName('keybard-native-state')
@@ -108,6 +127,18 @@ class Surface(QWebEngineView):
         page.settings().setAttribute(QWebEngineSettings.PlaybackRequiresUserGesture, True)
         self.resize(1050, 330)
         self.setUrl(QUrl(f'http://127.0.0.1:{port}/?hostOverlay=1'))
+
+    def renderer_gone(self, status, code):
+        """Log it and load the page again, at once the first time, then after a pause if it
+        keeps dying (more than 3 in a minute), so a renderer that can't start doesn't spin.
+        A normal end is the overlay closing (Quit), never a crash."""
+        if status == QWebEnginePage.RenderProcessTerminationStatus.NormalTerminationStatus: return
+        now = time.monotonic()
+        self.renderer_losses = [t for t in self.renderer_losses if now - t < 60] + [now]
+        delay = 0 if len(self.renderer_losses) <= 3 else 30000
+        log(f'overlay renderer ended ({getattr(status, "name", status)}, exit code {code}); reloading the overlay'
+            + (f' in {delay // 1000} s' if delay else ''))
+        QTimer.singleShot(delay, self.reload)
 
     def pass_clicks_through(self):
         """Every click on the overlay reaches the window underneath; only the handle moves it."""
@@ -138,6 +169,12 @@ def overlay_control_icon(kind):
         painter.drawLine(QPointF(3, 12), QPointF(13, 12))
     elif kind == 'expand':
         painter.drawRect(3, 3, 10, 10)
+    elif kind == 'reload':
+        # A circular arrow, open at the upper right, its head turning clockwise.
+        painter.drawArc(QRectF(3, 3, 10, 10), 0, -300 * 16)
+        painter.setPen(Qt.NoPen); painter.setBrush(QColor('#eeeeee'))
+        end, tangent, normal = QPointF(10.5, 3.67), QPointF(.866, .5), QPointF(.5, -.866)
+        painter.drawPolygon(QPolygonF([end + tangent * 2.6, end + normal * 2.3, end - normal * 2.3]))
     else:
         painter.setPen(Qt.NoPen); painter.setBrush(QColor('#eeeeee'))
         for x in (3, 8, 13): painter.drawEllipse(QPointF(x, 8), 1.2, 1.2)
@@ -254,6 +291,10 @@ class OverlayControls(QWidget):
         layout = QHBoxLayout(self); layout.setContentsMargins(0, 0, 0, 0); layout.setSpacing(4)
         self.handle = DragHandle(surface, self)
         self.resizer = ResizeHandle(surface, self, get_scale, set_scale)
+        # Reads the board layout again, as Reload board layout in the menu does.
+        self.refresher = QToolButton(self); self.refresher.setIcon(overlay_control_icon('reload')); self.refresher.setIconSize(QSize(16, 16))
+        self.refresher.setToolTip('Reload'); self.refresher.setAccessibleName('Reload board layout')
+        self.refresher.clicked.connect(lambda: reload())
         self.collapser = QToolButton(self); self.collapser.setIconSize(QSize(16, 16))
         self.collapser.clicked.connect(lambda: self.set_collapsed(not self.collapsed))
         self.more = QToolButton(self); self.more.setIcon(overlay_control_icon('more')); self.more.setIconSize(QSize(16, 16)); self.more.setToolTip('Overlay controls'); self.more.setAccessibleName('Overlay controls')
@@ -273,9 +314,11 @@ class OverlayControls(QWidget):
         menu.addAction('Place at bottom', place)
         menu.addAction('Reload board layout', reload)
         self.more.setMenu(menu)
-        for button in (self.handle, self.resizer, self.collapser, self.more):
+        buttons = (self.handle, self.resizer, self.refresher, self.collapser, self.more)
+        for button in buttons:
             button.setFixedSize(24, 24); layout.addWidget(button)
-        self.setFixedSize(108, 24)
+        # Its own window, sized for every button whatever the overlay's size.
+        self.setFixedSize(len(buttons) * 24 + (len(buttons) - 1) * layout.spacing(), 24)
         self.collapsed = False
         self.set_collapsed(False, apply=False)
         surface.geometry_changed.connect(self.reposition)
@@ -329,8 +372,13 @@ class OverlayControls(QWidget):
 
 
 class Host(QObject):
-    def __init__(self, app, assets, state, port, remote_origins=(), paranoid=False, page=None):
+    # Site rules: the address bar was read (on its own thread); decide the app again at once.
+    site_read = Signal()
+
+    def __init__(self, app, assets, state, port, remote_origins=(), paranoid=False, page=None, log_app_rules=False, only_boards=None):
         super().__init__()
+        # Testing: the serial numbers of the only boards to use (--only-board); None: every board.
+        self.only_boards = frozenset(only_boards) if only_boards else None
         self.app, self.state = app, state
         self.auto_connect = True
         self.devices = {}
@@ -416,6 +464,27 @@ class Host(QObject):
         self.layout_hook = ForegroundHook(lambda: self.read_layout())
         self.layout_timer = QTimer(self); self.layout_timer.timeout.connect(self.read_layout); self.layout_timer.start(250)
         self.read_layout(force=True)
+        # App rules: which app is in front, for boards that run rules (each worker sends it).
+        # Read 4 times a second and when another window comes to the front (Windows), only
+        # while a connected board takes it.
+        self.foreground_id = None
+        # Site rules: a browser's address bar is read only while a connected board has a site
+        # rule, off this thread; the host name is matched and dropped (site_rules.py).
+        self.log_app_rules, self.logged_app = log_app_rules, None
+        # macOS asks the browser through Apple Events: slower, and no tab title to notice a tab change.
+        timing = dict(timeout=0.6, reread=1.0) if sys.platform == 'darwin' else {}
+        # Linux: the browser's address comes through AT-SPI, which browsers only serve while the
+        # desktop's accessibility is on: turned on only while a board has a website rule (atspi.py).
+        self.accessibility = None
+        if sys.platform.startswith('linux'):
+            from .atspi import Accessibility
+            try: self.accessibility = Accessibility()
+            except Exception: self.accessibility = None  # noqa: BLE001 - website rules then use the program
+        self.site_watcher = SiteWatcher(lambda done: TimedReader(done=done), notify=self.site_read.emit,
+                                        wanted_hook=self.want_sites, **timing)
+        self.site_read.connect(self.poll_foreground)
+        self.foreground_hook = ForegroundHook(lambda: self.poll_foreground())
+        self.foreground_timer = QTimer(self); self.foreground_timer.timeout.connect(self.poll_foreground); self.foreground_timer.start(250)
         self.timer = QTimer(self); self.timer.timeout.connect(self.tick); self.timer.start(100)
         self.scan_timer = QTimer(self); self.scan_timer.timeout.connect(self.scan); self.scan_timer.start(2500)
         QTimer.singleShot(0, self.scan)
@@ -449,6 +518,7 @@ class Host(QObject):
         self.published_layout = -1
         self.published_state = None
         if ok: self.publish_state()
+        else: log('overlay page did not load')
 
     def publish_state(self):
         # Native delivery avoids browser timer throttling and a second polling cycle.
@@ -673,7 +743,10 @@ class Host(QObject):
         """Find every Svalboard: start a reader for each new one, let go of the ones unplugged."""
         try:
             hid = hid_backend()
-            self.devices = device_keys(candidates(hid))
+            found = candidates(hid)
+            only = getattr(self, 'only_boards', None)
+            if only is not None: found = [d for d in found if d.get('serial_number') in only]
+            self.devices = device_keys(found)
         except (OSError, ValueError) as e:
             with self.state.lock: self.state.status = f'Could not enumerate boards: {e}'
             return
@@ -846,8 +919,62 @@ class Host(QObject):
                 board.ready = False; board.default = None
                 self.follow()
 
+    def want_sites(self, on):
+        """SiteWatcher's hook: a board has a website rule now (on), or none has (off)."""
+        if not sys.platform.startswith('linux'): return
+        turned_on = self.accessibility.want(on) if self.accessibility is not None else False
+        if on: print(f'{time.strftime("%H:%M:%S")} app rules: {linux_sites_line(turned_on)}', flush=True)
+
+    def poll_foreground(self):
+        # A board with App Layers off applies no rule: nothing is read or sent for it.
+        workers = [b.worker for b in self.boards.values()
+                   if b.worker is not None and b.worker.app_rules and getattr(b.worker, 'app_layers_on', True)]
+        if not workers:
+            self.foreground_id = None
+            self.site_watcher.set_wanted(False)
+            return
+        window, front, title = foreground_window()
+        program = front[0] if front else None
+        # Site rules: the host name in the browser in front, only if some board has a site rule.
+        sites = [site for worker in workers for site in worker.sites]
+        self.site_watcher.set_wanted(bool(sites))
+        host = self.site_watcher.host_for(window, program, title) if sites and program else None
+        if host is PENDING: return  # reading the address bar: the board keeps the app it has, for at most 150 ms
+        for worker in workers:
+            chosen = choose_id(program, host, worker.sites)
+            worker.set_foreground(chosen)
+        self.foreground_id = chosen
+        if self.log_app_rules:
+            # Testing: which rule is sent, never the address or the title.
+            site = next((s for s, i in sites if i == chosen), None) if host else None
+            line = f'site rule {site}' if site else f'program {program or "none"}'
+            if sites and not site and window and is_browser(app_key(program)):
+                line += ', the tab matches no site rule' if host else ', no address read'
+                if not host and sys.platform.startswith('linux'):
+                    line += LINUX_PROBLEMS.get(self.site_watcher.problem(), '')
+            elif sites and not site and not window and program and is_browser(app_key(program)):
+                line += ', no window to read (this desktop does not say which window is in front)'
+            known = sorted({s for s, _ in sites})
+            if (line, chosen, known) != self.logged_app:
+                self.logged_app = (line, chosen, known)
+                print(f'{time.strftime("%H:%M:%S")} app rules: sending {chosen:08X} ({line}); '
+                      f'site rules on the board: {", ".join(known) or "none"}', flush=True)
+
+    # Longer than this between ticks (100 ms) is logged: the overlay page pauses itself after 1.2 s without news.
+    STALL = 1.0
+
+    def note_stall(self, now):
+        """After a gap between ticks (a sleep, or a slow step) the overlay page may have paused and
+        dropped its layout: log it, and send the whole layout with the next state."""
+        last, self.last_tick = getattr(self, 'last_tick', None), now
+        if last is None or now - last <= self.STALL: return False
+        log(f'Host was held up {now - last:.1f} s (a sleep, or a slow step); sending the overlay its whole state again')
+        self.published_layout = -1
+        return True
+
     def tick(self):
         now = time.monotonic()
+        self.note_stall(now)
         for board in self.boards.values():
             if now - board.last_state > .6: board.valid = False; board.pressed = []
             if now - board.last_press > .5: board.pressed = []
@@ -885,6 +1012,8 @@ class Host(QObject):
         elif op == 'disconnect':
             self.disconnect()
         elif op in ('reload', 'refresh'):
+            # The overlay page gets the whole layout with the next state, even if no board answers.
+            self.published_layout = -1
             # Keybard doesn't say which board it changed: every board reads its layout again.
             for board in self.boards.values():
                 if board.worker is None: continue
@@ -1017,6 +1146,7 @@ class Host(QObject):
     def shutdown(self):
         self.modifier_timer.stop(); self.modifier_reader.close()
         self.layout_timer.stop(); self.layout_hook.close(); self.layout_reader.close()
+        self.foreground_timer.stop(); self.foreground_hook.close(); self.site_watcher.close()
         if self.demo_pointing is not None: self.demo_pointing.stop()
         self.scan_timer.stop(); self.timer.stop()
         if self.colors_panel is not None: self.colors_panel.close()
@@ -1024,6 +1154,24 @@ class Host(QObject):
         for worker in workers: worker.stop()
         for worker in workers: worker.wait(5000)
         self.server.shutdown(); self.server.server_close(); self.controls.close(); self.surface.close(); self.tray.hide()
+
+
+LINUX_PROBLEMS = {
+    'no-bus': ' (no AT-SPI accessibility bus)',
+    'not-found': ' (no address bar on the accessibility bus; a Chrome-based browser started before '
+                 'accessibility was on needs a restart)',
+}
+
+
+def linux_sites_line(turned_on=False):
+    """One line for the log when a board first has a website rule on Linux: whether addresses can
+    be read, and if not, why (browsers then count as their program)."""
+    from .foreground import linux_sites
+    state, reason = linux_sites()
+    if state != 'ready': return f'website rules are off on this desktop: {reason}; browsers count as their program'
+    line = "website rules read the browser's address through AT-SPI"
+    if turned_on: line += '; accessibility turned on for them (restart Chrome-based browsers already open)'
+    return line
 
 
 def running_mode(url):
@@ -1059,9 +1207,19 @@ def quit_on_signals(app, platform=None):
     sees a signal between bytecodes, so a timer wakes it while Qt's event loop runs."""
     if (platform or sys.platform) == 'win32': return None
     import signal
-    for sig in (signal.SIGINT, signal.SIGTERM): signal.signal(sig, lambda *_: app.quit())
+    # SIGHUP too (a logout): Quit turns accessibility off again if website rules turned it on.
+    for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP): signal.signal(sig, lambda *_: app.quit())
     timer = QTimer(app); timer.timeout.connect(lambda: None); timer.start(300)
     return timer
+
+
+def instance_name(instance):
+    """The Qt application name, which names the settings folder and the lock. A test instance
+    gets its own, so it never hands off to, asks to quit, or shares files with the installed one."""
+    if instance is None: return 'Keybard Host'
+    if not instance or not all(c.isalnum() or c in '-_' for c in instance) or len(instance) > 32:
+        raise SystemExit('--instance takes a short name of letters, digits, - and _')
+    return f'Keybard Host {instance}'
 
 
 def main():
@@ -1076,8 +1234,19 @@ def main():
     parser.add_argument('--demo-pointing', action='store_true', help='review: an illustration board with pointing devices, rolling, sniper on (no board needed)')
     parser.add_argument('--demo-velocity', action='store_true', help='review: --demo-pointing with Velocity Scroll held on the trackball, its offset moving')
     parser.add_argument('--show-pointing', action='store_true', help='review: turn on Show pointing devices for this run, without saving it')
+    parser.add_argument('--instance', help='testing: run as a separate Keybard Host with its own settings, lock and browser data '
+                        '(under "Keybard Host <name>"), alongside an installed one; use with --port and --no-open')
+    parser.add_argument('--only-board', action='append', default=[], metavar='SERIAL', help='testing: use only the board with this serial '
+                        'number (sval:...), never any other; repeat for more')
+    parser.add_argument('--log-app-rules', action='store_true', help='testing: print each app rule ID sent to the board, with the site rule '
+                        'or program it stands for (never an address or a window title)')
+    parser.add_argument('--probe-sites', action='store_true', help='Linux: check that website rules can read the browser address '
+                        '(prints only the host name), then exit')
     parser.add_argument('--diagnose', action='store_true', help='print a report of the system, display session, Qt and the boards it can see, then exit')
     args = parser.parse_args()
+    if args.probe_sites:
+        from .atspi import probe
+        raise SystemExit(probe())
     if args.diagnose:
         from .diagnose import report
         print(report(), end='')
@@ -1087,7 +1256,7 @@ def main():
         if args.assets == parser.get_default('assets'): args.assets = args.assets.parent / 'web-paranoid'
     # 'Keybard Host' is the app's earlier name. It names the settings folder and the lock,
     # so keep it: settings carry over, and an older copy and this one never run at once.
-    app = QApplication(sys.argv[:1]); app.setApplicationName('Keybard Host'); app.setQuitOnLastWindowClosed(False)
+    app = QApplication(sys.argv[:1]); app.setApplicationName(instance_name(args.instance)); app.setQuitOnLastWindowClosed(False)
     hide_dock_icon()  # macOS: a menu bar app, without a Dock icon
     folder = Path(QStandardPaths.writableLocation(QStandardPaths.AppLocalDataLocation))
     folder.mkdir(parents=True, exist_ok=True)
@@ -1125,7 +1294,9 @@ def main():
         try: page = load_paranoid_page(args.assets)
         except (OSError, ValueError) as e: return refuse(f'Paranoid mode will not start: {e}.')
     state = HostState(args.settings or folder / 'preferences.json')
-    host = Host(app, args.assets, state, args.port, args.allow_origin, args.paranoid, page)
+    set_log_file(folder / 'overlay.log')
+    log(f'Keybard Overlay started: {build_label(build_info())}')
+    host = Host(app, args.assets, state, args.port, args.allow_origin, args.paranoid, page, log_app_rules=args.log_app_rules, only_boards=args.only_board)
     host.keybard_url = args.keybard_url
     if args.show_pointing: state.config['showPointing'] = True
     if args.demo_pointing or args.demo_velocity: host.start_demo_pointing(velocity=args.demo_velocity)

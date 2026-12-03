@@ -1,19 +1,19 @@
-import { ArrowLeft, BookOpen, Ellipsis, Keyboard, ListOrdered, LucideIcon, Mouse, PanelLeftClose, PanelLeftOpen, Piano, Rocket, Settings } from "lucide-react";
+import { AppWindow, ArrowLeft, BookOpen, Keyboard, ListOrdered, LucideIcon, Mouse, PanelLeftClose, PanelLeftOpen, Piano, Rocket, Settings } from "lucide-react";
 import KeybardLogo from "@/components/icons/KeybardLogo";
 import PointingDeviceBall01Icon from "@/components/icons/PointingDeviceBall01Icon";
 import LayoutLayersIcon from "@/components/icons/LayoutLayersIcon";
-import AltRepeatArrowsIcon from "@/components/icons/AltRepeatArrowsIcon";
 import GraduationCapIcon from "@/components/icons/GraduationCapIcon";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { OverlayDialog, overlayRequested } from "@/features/trainer/OverlayDialog";
 import { HostSettingsSync } from "@/features/trainer/HostSettingsSync";
 
 import ComboIcon from "@/components/ComboIcon";
+import OverridesIcon from "@/components/icons/Overrides";
+import AltRepeatArrowsIcon from "@/components/icons/AltRepeatArrowsIcon";
 import { isExcludedMenu, getIconForMenu } from "@/constants/custom-ui-exclusions";
 
 import LayersDefaultIcon from "@/components/icons/LayersDefault";
 import MacrosIcon from "@/components/icons/MacrosIcon";
-import OverridesIcon from "@/components/icons/Overrides";
 import TapdanceIcon from "@/components/icons/Tapdance";
 import Logo from "@/components/Logo";
 import ViewfinderMark from "@/components/icons/ViewfinderMark";
@@ -33,13 +33,13 @@ import { MANUAL_URL } from "@/lib/manual";
 import { requestSettingsSection, settingsSectionForPanel } from "@/layout/SecondarySidebar/Panels/settings/anchor";
 import { useFirmwareUpdates } from "@/features/firmware/FirmwareUpdateProvider";
 import { bindingEditorKind, currentRailMode, isBindingEditorOpen, modalRailExitLabel, pickerCategoryForRail, effectivePickerMode, nudgeBindingEditor, reviewChoice, RAIL_BARS, RAIL_BAR_PARAM, usablePickerCategories } from "@/lib/bindingSpotlight";
-import { ALT_REPEAT_PANEL, hasAltRepeatEntries, MORE_PANEL } from "@/lib/altRepeatVisibility";
+import { ALT_REPEAT_PANEL, APP_LAYERS_PANEL, OVERRIDES_PANEL } from "@/lib/railPanels";
+import { hasAppRules } from "@/services/app-rules";
 
 // --- Constants ---
-const MENU_ITEM_GAP_PX = 42; // Matches Gap-4 (16px) + Button Height (26px)
-const DIVIDER_HEIGHT_PX = 17; // 1px + 2*8px (my-2)
-const FLEX_GAP_PX = 16; // Gap-4
-const DIVIDER_OFFSET = DIVIDER_HEIGHT_PX + FLEX_GAP_PX;
+// On short windows the whole rail tightens by the same step: every menu's gap and every divider's margin.
+const RAIL_MENU_SPACING = "[@media(max-height:960px)]:gap-3";
+const RAIL_DIVIDER_CLASSES = "mx-4 my-2 [@media(max-height:960px)]:my-1.5 h-[1px] bg-slate-400 dark:bg-neutral-600";
 
 // Keep the icon rail fixed while the surrounding sidebar animates its width.
 // Subtract the container borders so icons stay centered in the collapsed rail.
@@ -82,36 +82,61 @@ export const primarySidebarItems: SidebarItem[] = [
 const SHOW_LEADERS = true;
 
 /**
- * The binding group of the rail: Combos, Leaders, Overrides. Alt-Repeat is the last item when the board has
- * Alt-Repeat entries; otherwise More is, and Alt-Repeat waits inside it. Typing behavior is set up once, so it
- * lives in Settings.
+ * The binding group of the rail: what the board does with the keys you type. Each editor is its own item,
+ * marked as itself while open. App Layers shows only on firmware with app rules. Typing behavior is set up once, so it lives in Settings.
  */
-export function featureSidebarItemsFor(hasAltRepeat: boolean): SidebarItem[] {
-    return [
-        { title: "Combos", url: "combos", icon: ComboIcon },
-        ...(SHOW_LEADERS ? [{ title: "Leaders", url: "leaders", icon: ListOrdered }] : []),
-        { title: "Overrides", url: "overrides", icon: OverridesIcon },
-        hasAltRepeat
-            ? { title: "Alt-Repeat", url: ALT_REPEAT_PANEL, icon: AltRepeatArrowsIcon }
-            : { title: "More", url: MORE_PANEL, icon: Ellipsis },
-    ];
-}
-
-// Hardware (clusters, pointing devices, ball color) is set up once, so it lives in Settings.
-const layoutSidebarItems: SidebarItem[] = [
-    { title: "Layouts", url: "layouts", icon: LayoutLayersIcon },
-    { title: "Overlay", url: "trainer", icon: GraduationCapIcon },
+export const featureSidebarItems: SidebarItem[] = [
+    { title: "Combos", url: "combos", icon: ComboIcon },
+    ...(SHOW_LEADERS ? [{ title: "Leaders", url: "leaders", icon: ListOrdered }] : []),
+    { title: "Overrides", url: OVERRIDES_PANEL, icon: OverridesIcon },
+    { title: "Alt-Repeat", url: ALT_REPEAT_PANEL, icon: AltRepeatArrowsIcon },
+    { title: "App Layers", url: APP_LAYERS_PANEL, icon: AppWindow },
 ];
 
-const footerItems: SidebarItem[] = [
+/** The binding group's items for this board: App Layers needs firmware with app rules. */
+export function featureItemsFor(appLayers: boolean): SidebarItem[] {
+    return featureSidebarItems.filter((item) => item.url !== APP_LAYERS_PANEL || appLayers);
+}
+
+// Layouts stands alone. Hardware (clusters, pointing devices, ball color) is set up once, so it lives in Settings.
+export const layoutSidebarItems: SidebarItem[] = [
+    { title: "Layouts", url: "layouts", icon: LayoutLayersIcon },
+];
+
+// Help and the desktop overlay, with Settings last.
+export const footerItems: SidebarItem[] = [
     { title: "Quick Start", url: "quickstart", icon: Rocket },
     // The manual is the Keybard section of the docs site, opened in a new tab by the
     // person's click (Keybard Paranoid too: the page itself requests nothing).
     { title: "Manual", url: "manual", icon: BookOpen, href: MANUAL_URL },
+    // The desktop overlay is a separate app: the item opens a small dialog, not a panel.
+    { title: "Overlay", url: "trainer", icon: GraduationCapIcon },
     { title: "Settings", url: "settings", icon: Settings },
 ];
 
 // --- Sub-components ---
+
+/**
+ * Where the marked item sits in a menu, measured: the rail's spacing changes with the window's
+ * height, so positions are not fixed. -1 when nothing is marked.
+ */
+function useMarkedY(menuRef: React.RefObject<HTMLUListElement | null>, key: unknown) {
+    const [y, setY] = useState(-1);
+    useLayoutEffect(() => {
+        const menu = menuRef.current;
+        if (!menu) { setY(-1); return; }
+        const measure = () => {
+            const marked = menu.querySelector<HTMLElement>(":scope > [data-rail-marked]");
+            setY(marked ? marked.offsetTop : -1);
+        };
+        measure();
+        if (typeof ResizeObserver === "undefined") return;
+        const observer = new ResizeObserver(measure);
+        observer.observe(menu);
+        return () => observer.disconnect();
+    }, [menuRef, key]);
+    return y;
+}
 
 // The active bar shares its x, height and ends with the editing origin bar
 // (--kb-rail-bar-*, see index.css), so it keeps its shape when an editor opens.
@@ -188,6 +213,7 @@ const SidebarNavItem = ({
         data-spotlight={spotlight}
         data-spotlight-rail={spotlight === "lift" || spotlight === "origin" ? spotlight : undefined}
         data-spotlight-current={current ? "" : undefined}
+        data-rail-marked={isActive ? "" : undefined}
     >
         <SidebarMenuButton
             asChild
@@ -210,7 +236,7 @@ const SidebarNavItem = ({
                     </span>
                 </a>
             ) : (
-                <button type="button" aria-label={dot ? `${item.title}, ${dot}` : item.title} aria-pressed={isActive} onClick={() => onClick(item)} className="flex w-full items-center justify-start">
+                <button type="button" aria-label={dot ? `${item.title}, ${dot}` : item.title} aria-pressed={isActive} aria-current={isActive ? "page" : undefined} onClick={() => onClick(item)} className="flex w-full items-center justify-start">
                     <div className={cn(ICON_GUTTER_CLASSES, "relative h-full")}>
                         <item.icon className="h-5 w-5 shrink-0" />
                         {dot && <span aria-hidden="true" data-testid="rail-dot" className="absolute right-[calc(50%-12px)] top-[calc(50%-12px)] h-2 w-2 rounded-full bg-kb-primary ring-2 ring-sidebar" />}
@@ -289,9 +315,10 @@ const AppSidebar = () => {
     // Owner review: ?railBar=flush|gap2|kiss (unset is flush).
     const railBar = useMemo(() => reviewChoice(window.location.search, RAIL_BAR_PARAM, RAIL_BARS), []);
 
-    // Alt-Repeat has its own rail item once the board has entries; until then it waits under More.
-    const hasAltRepeat = hasAltRepeatEntries(keyboard);
-    const featureSidebarItems = useMemo(() => featureSidebarItemsFor(hasAltRepeat), [hasAltRepeat]);
+    // Each panel is marked on the rail as itself.
+    const railPanel = activePanel;
+
+    const featureItems = useMemo(() => featureItemsFor(hasAppRules(keyboard?.feature_flags5)), [keyboard?.feature_flags5]);
 
     const handleItemSelect = useCallback(
         (selected: SidebarItem) => {
@@ -375,46 +402,13 @@ const AppSidebar = () => {
     }, [keyboard?.menus]);
 
     // While editing, the rail marks the picker category in use.
-    const markedPanel = editing ? shownPickerMode : activePanel;
-    const activeTopIndex = topSectionItems.findIndex((item) => item.url === markedPanel);
-    const activeMiddleIndex = middleSectionItems.findIndex((item) => item.url === markedPanel);
-    const activeFeatureIndex = featureSidebarItems.findIndex((item) => item.url === markedPanel);
-    const activeLayoutIndex = layoutSidebarItems.findIndex((item) => item.url === markedPanel);
-    const activeDynamicIndex = dynamicMenuItems.findIndex((item) => item.url === markedPanel);
-    const activeFooterIndex = footerItems.findIndex((item) => item.url === markedPanel);
+    const markedPanel = editing ? shownPickerMode : railPanel;
 
-    let indicatorY = -1;
-    if (activeTopIndex !== -1) {
-        // Top section items (Keyboard, Pointing Devices)
-        indicatorY = activeTopIndex * MENU_ITEM_GAP_PX;
-    } else if (activeDynamicIndex !== -1 && dynamicMenuItems.length > 0) {
-        // Dynamic menu items - right after Pointing Devices
-        indicatorY = (topSectionItems.length * MENU_ITEM_GAP_PX) + (activeDynamicIndex * MENU_ITEM_GAP_PX);
-    } else if (activeMiddleIndex !== -1) {
-        // Middle section items - after first divider
-        indicatorY = (topSectionItems.length * MENU_ITEM_GAP_PX)
-            + (dynamicMenuItems.length * MENU_ITEM_GAP_PX)
-            + DIVIDER_OFFSET
-            + (activeMiddleIndex * MENU_ITEM_GAP_PX);
-    } else if (activeFeatureIndex !== -1) {
-        // Feature items - after two dividers
-        indicatorY = (topSectionItems.length * MENU_ITEM_GAP_PX)
-            + (dynamicMenuItems.length * MENU_ITEM_GAP_PX)
-            + DIVIDER_OFFSET
-            + (middleSectionItems.length * MENU_ITEM_GAP_PX)
-            + DIVIDER_OFFSET
-            + (activeFeatureIndex * MENU_ITEM_GAP_PX);
-    } else if (activeLayoutIndex !== -1) {
-        // Layout items - after three dividers
-        indicatorY = (topSectionItems.length * MENU_ITEM_GAP_PX)
-            + (dynamicMenuItems.length * MENU_ITEM_GAP_PX)
-            + DIVIDER_OFFSET
-            + (middleSectionItems.length * MENU_ITEM_GAP_PX)
-            + DIVIDER_OFFSET
-            + (featureSidebarItems.length * MENU_ITEM_GAP_PX)
-            + DIVIDER_OFFSET
-            + (activeLayoutIndex * MENU_ITEM_GAP_PX);
-    }
+    // The bars sit on the marked items, measured.
+    const footerMenuRef = useRef<HTMLUListElement>(null);
+    const modalMenuRef = useRef<HTMLUListElement>(null);
+    const indicatorY = useMarkedY(navCenter.menuRef, `${markedPanel}|${dynamicMenuItems.length}|${featureItems.length}|${railModal}`);
+    const footerIndicatorY = useMarkedY(footerMenuRef, `${markedPanel}|${railModal}`);
 
     // ?railMode=modal: the editor's picker categories, in rail order, with the rail's own icons.
     const modalItems = useMemo(() => {
@@ -423,6 +417,7 @@ const AppSidebar = () => {
         return usablePickerCategories(activePanel).map(id => byUrl.get(id)).filter((item): item is SidebarItem => !!item);
     }, [railModal, activePanel]);
     const modalActiveIndex = modalItems.findIndex(item => item.url === shownPickerMode);
+    const modalIndicatorY = useMarkedY(modalMenuRef, `${modalActiveIndex}|${modalItems.length}|${railModal}`);
     const editorKind = bindingEditorKind(activePanel, itemToEdit);
     const exitLabel = modalRailExitLabel(editorKind);
 
@@ -489,8 +484,8 @@ const AppSidebar = () => {
 
                     {/* The editor's picker categories: the rail is the picker selector now. */}
                     <div className="flex-1 flex flex-col justify-center py-2">
-                        <SidebarMenu className="relative" aria-label="Pick keys from">
-                            {modalActiveIndex !== -1 && <SlidingIndicator y={modalActiveIndex * MENU_ITEM_GAP_PX} />}
+                        <SidebarMenu ref={modalMenuRef} className={cn("relative", RAIL_MENU_SPACING)} aria-label="Pick keys from">
+                            {modalIndicatorY !== -1 && <SlidingIndicator y={modalIndicatorY} />}
                             {modalItems.map((item, index) => (
                                 <SidebarNavItem
                                     key={item.url}
@@ -563,7 +558,7 @@ const AppSidebar = () => {
 
                     {/* Main navigation - vertically centered in available space */}
                     <div ref={navCenter.boxRef} className="flex-1 flex flex-col py-2" style={{ paddingTop: NAV_BOX_PADDING_PX + navCenter.offset }}>
-                        <SidebarMenu ref={navCenter.menuRef} className="relative">
+                        <SidebarMenu ref={navCenter.menuRef} className={cn("relative", RAIL_MENU_SPACING)}>
                             {/* While editing, the current category is marked by weight and the origin by its own bar. */}
                             {indicatorY !== -1 && !editing && <SlidingIndicator y={indicatorY} />}
 
@@ -598,7 +593,7 @@ const AppSidebar = () => {
                             ))}
 
                             {/* Divider between top section and middle section */}
-                            <div data-spotlight-rail-rule={editing ? "" : undefined} className="mx-4 my-2 h-[1px] bg-slate-400 dark:bg-neutral-600" />
+                            <div data-spotlight-rail-rule={editing ? "" : undefined} className={RAIL_DIVIDER_CLASSES} />
 
                             {/* Middle section items (Special, Layer Keys, Mouse Keys, Tap Dances, Macros) */}
                             {middleSectionItems.map((item) => (
@@ -615,9 +610,9 @@ const AppSidebar = () => {
                                 />
                             ))}
 
-                            <div data-spotlight-rail-rule={editing ? "" : undefined} className="mx-4 my-2 h-[1px] bg-slate-400 dark:bg-neutral-600" />
+                            <div data-spotlight-rail-rule={editing ? "" : undefined} className={RAIL_DIVIDER_CLASSES} />
 
-                            {featureSidebarItems.map((item) => (
+                            {featureItems.map((item) => (
                                 <SidebarNavItem
                                     key={item.url}
                                     item={item}
@@ -631,7 +626,7 @@ const AppSidebar = () => {
                                 />
                             ))}
 
-                            <div data-spotlight-rail-rule={editing ? "" : undefined} className="mx-4 my-2 h-[1px] bg-slate-400 dark:bg-neutral-600" />
+                            <div data-spotlight-rail-rule={editing ? "" : undefined} className={RAIL_DIVIDER_CLASSES} />
 
                             {layoutSidebarItems.map((item) => (
                                 <SidebarNavItem
@@ -649,10 +644,10 @@ const AppSidebar = () => {
                         </SidebarMenu>
                     </div>
 
-                    {/* Footer section - Quick Start, Manual, About, Settings */}
+                    {/* Footer section - Quick Start, Manual, Overlay, Settings */}
                     <div className="py-2 mb-3">
-                        <SidebarMenu className="relative">
-                            {activeFooterIndex !== -1 && !editing && <SlidingIndicator y={activeFooterIndex * MENU_ITEM_GAP_PX} />}
+                        <SidebarMenu ref={footerMenuRef} className={cn("relative", RAIL_MENU_SPACING)}>
+                            {footerIndicatorY !== -1 && !editing && <SlidingIndicator y={footerIndicatorY} />}
                             {footerItems.map((item) => (
                                 <SidebarNavItem
                                     key={item.url}

@@ -170,7 +170,7 @@ describe("the simulated board's status report", () => {
         expect(fw.receive(wrapped(id, [0x00]))![5 + 22] & FLAG5_STATUS_REPORT).toBe(FLAG5_STATUS_REPORT);
         const old = new FakeSvalFirmware(blankBoard(), { statusReport: false });
         const id2 = bootstrap(old, 5);
-        expect(old.receive(wrapped(id2, [0x00]))![5 + 22]).toBe(0);
+        expect(old.receive(wrapped(id2, [0x00]))![5 + 22] & FLAG5_STATUS_REPORT).toBe(0);
         expect(old.receive(wrapped(id2, [CMD_SVIL_STATUS_REPORT, 0, 0]))![6]).toBe(0xff);
     });
 

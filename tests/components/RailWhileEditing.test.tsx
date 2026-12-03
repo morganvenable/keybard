@@ -60,10 +60,9 @@ describe('the rail while a binding editor is open', () => {
     });
 
     it('does not navigate from covered rail items', () => {
-        board = withEntries;
         renderRail();
         openEditor('combos', 1);
-        for (const name of ['Combos', 'Overrides', 'Alt-Repeat', 'Leaders', 'Layouts', 'Overlay', 'Quick Start', 'Settings']) {
+        for (const name of ['Combos', 'Leaders', 'Overrides', 'Alt-Repeat', 'Layouts', 'Overlay', 'Quick Start', 'Settings']) {
             fireEvent.click(rail(name));
             expect(panels.itemToEdit).toBe(1);
             expect(panels.activePanel).toBe('combos');
@@ -133,51 +132,48 @@ describe('the rail while a binding editor is open', () => {
     });
 });
 
-const withEntries = { alt_repeat_keys: [{ keycode: 'KC_NO', alt_keycode: 'KC_NO' }, { keycode: 'KC_Z', alt_keycode: 'KC_Y' }] };
-const emptySlots = { alt_repeat_keys: [{ keycode: 'KC_NO', alt_keycode: 'KC_NO' }] };
-
-describe('Alt-Repeat placement in the rail', () => {
+describe('the binding group in the rail', () => {
     const railNames = () => [...document.querySelectorAll('[data-sidebar="menu"] button[aria-label]')].map(b => b.getAttribute('aria-label'));
 
-    it('waits under More when the board has no entries, also while an editor is open', () => {
-        board = emptySlots;
+    it('orders the group Combos, Leaders, Overrides, Alt-Repeat, with no More', () => {
+        board = { alt_repeat_keys: [{ keycode: 'KC_Z', alt_keycode: 'KC_Y' }] };
         renderRail();
-        expect(screen.queryByRole('button', { name: 'Alt-Repeat' })).toBeNull();
-        expect(rail('More')).toBeInTheDocument();
-        openEditor('combos', 0);
-        expect(screen.queryByRole('button', { name: 'Alt-Repeat' })).toBeNull();
+        const names = railNames().filter((n) => ['Combos', 'Leaders', 'Overrides', 'Alt-Repeat', 'More'].includes(n ?? ''));
+        expect(names).toEqual(['Combos', 'Leaders', 'Overrides', 'Alt-Repeat']);
     });
 
-    it('opens More, which leads to the Alt-Repeat panel', () => {
+    it('opens each editor as itself', () => {
         renderRail();
-        fireEvent.click(rail('More'));
-        expect(panels.activePanel).toBe('more');
-        expect(screen.queryByRole('button', { name: 'Alt-Repeat' })).toBeNull();
+        for (const [name, panel] of [['Overrides', 'overrides'], ['Alt-Repeat', 'altrepeat'], ['Combos', 'combos']]) {
+            fireEvent.click(rail(name));
+            expect(panels.activePanel).toBe(panel);
+            expect(rail(name)).toHaveAttribute('aria-current', 'page');
+        }
     });
 
-    it('shows Alt-Repeat in the rail, with no More, once the board has entries', () => {
-        board = withEntries;
+    it('opens Overrides for anything that still names the old More panel', () => {
         renderRail();
-        expect(screen.queryByRole('button', { name: 'More' })).toBeNull();
-        const names = railNames();
-        expect(names.indexOf('Alt-Repeat')).toBe(names.indexOf('Overrides') + 1);
-        expect(names.indexOf('Combos')).toBeLessThan(names.indexOf('Leaders'));
-        fireEvent.click(rail('Alt-Repeat'));
-        expect(panels.activePanel).toBe('altrepeat');
+        act(() => { panels.setActivePanel('more'); panels.openDetails(); });
+        expect(panels.activePanel).toBe('overrides');
+        expect(rail('Overrides')).toHaveAttribute('aria-pressed', 'true');
     });
 
-    it('orders the binding group Combos, Leaders, Overrides, More', () => {
+    it('lifts the editor\'s own item as the origin while an override or alt-repeat entry is edited', () => {
         renderRail();
-        const names = railNames().filter((n) => ['Combos', 'Leaders', 'Overrides', 'More'].includes(n ?? ''));
-        expect(names).toEqual(['Combos', 'Leaders', 'Overrides', 'More']);
-    });
-
-    it('keeps the Alt-Repeat panel and editor open when reached from More', () => {
-        renderRail();
-        act(() => { panels.setActivePanel('altrepeat'); panels.openDetails(); });
-        expect(panels.activePanel).toBe('altrepeat');
-        openEditor('altrepeat', 2);
-        expect(panels.activePanel).toBe('altrepeat');
-        expect(panels.itemToEdit).toBe(2);
+        for (const [panel, name, index] of [['overrides', 'Overrides', 1], ['altrepeat', 'Alt-Repeat', 2]] as const) {
+            act(() => { panels.setActivePanel(panel); panels.openDetails(); });
+            openEditor(panel, index);
+            const item = rail(name).closest('li')!;
+            expect(item).toHaveAttribute('data-spotlight', 'origin');
+            expect(item).not.toHaveAttribute('inert');
+            const nudged = vi.fn();
+            window.addEventListener('keybard:binding-spotlight-nudge', nudged);
+            fireEvent.click(rail(name));
+            window.removeEventListener('keybard:binding-spotlight-nudge', nudged);
+            expect(nudged).toHaveBeenCalledTimes(1);
+            expect(panels.activePanel).toBe(panel);
+            expect(panels.itemToEdit).toBe(index);
+            act(() => panels.handleCloseEditor());
+        }
     });
 });
