@@ -44,7 +44,7 @@ REQUESTS_JS = "() => window.keybardFakeBoard.device.firmware.statusRequests.map(
 FAILS_JS = "(on) => { window.keybardFakeBoard.device.firmware.statusFails = on; }"
 SHOTS = os.environ.get("E2E_SHOTS", os.path.join(tempfile.gettempdir(), "keybard-status-report"))
 GROUPS = ["Firmware", "Pointing", "Auto Mouse", "Computer", "Scanning", "Power"]
-BUILD = "svalboard/either:sval @ x4.6.7-fake"
+BUILD = "svalboard/either:sval @ x4.6.8"
 MICRO = "µs"
 
 

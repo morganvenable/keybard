@@ -1133,7 +1133,7 @@ export class FakeSvalFirmware {
     // ---- status_report.c --------------------------------------------------------
 
     /** The build text page 1 returns (QMK_KEYBOARD:QMK_KEYMAP @ QMK_VERSION). */
-    static readonly STATUS_BUILD = "svalboard/either:sval @ x4.6.7-fake";
+    static readonly STATUS_BUILD = "svalboard/either:sval @ x4.6.8";
 
     /** STATUS_REPORT, in place: page 0 from the stored settings, page 1 the build text. */
     private statusCommand(d: Uint8Array, length: number): void {
@@ -1166,8 +1166,10 @@ export class FakeSvalFirmware {
         d[15] = 1; // Boost off
         put16(16, get16(13)); put16(18, get16(14));
         put16(20, get16(20)); put16(22, get16(21)); put16(24, get16(22)); put16(26, get16(24)); put16(28, get16(23));
-        put16(30, get16(20) || 412); // measured frame: the period, or an unpaced scan's
-        put16(34, 120);
+        // Measured frame and LED time: the period, or what the trackball test
+        // pair measured unpaced (2960 us frame, 524 us LED).
+        put16(30, get16(20) || 2960);
+        put16(34, 524);
         d[37] = on(25, 0x01) | on(26, 0x02) | on(27, 0x04) | on(28, 0x08) | on(29, 0x10);
         d[38] = [48, 24, 12][c[30 * 2]] ?? 48;
         d[39] = 125;
