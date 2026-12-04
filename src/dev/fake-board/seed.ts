@@ -120,13 +120,13 @@ export function seedAltRepeat(state: FakeBoardState) {
 }
 
 /**
- * Leader with fallback: SV_LEAD_FALLBACK in place of the comma on layer 0, the
+ * Leader with a fallback: Leader in place of the comma on layer 0, the
  * fallback (an enabled Leader entry with no sequence) on comma, two sequences,
  * and the firmware's 1000 ms Leader timeout.
  */
 export function seedLeader(state: FakeBoardState) {
     const kc = keycodeParser();
-    const comma = kc("KC_COMMA"), lead = kc("SV_LEAD_FALLBACK");
+    const comma = kc("KC_COMMA"), lead = kc("QK_LEADER");
     for (let o = 0; o < ROWS * COLS * 2; o += 2) {
         if (((state.keymap[o] << 8) | state.keymap[o + 1]) === comma) {
             state.keymap[o] = lead >> 8;

@@ -363,11 +363,11 @@ export const Key = React.forwardRef<HTMLDivElement, KeyProps>((props, ref) => {
         );
     }
 
-    // --- Sub-renderer for Leader with fallback: drawn like a layer-tap ---
-    // "Leader" small on top, the fallback character big inside; a muted dash when unset.
+    // --- Sub-renderer for Leader with the board's fallback set: drawn like a layer-tap ---
+    // "Leader" small on top, the fallback character big inside.
     if (keyContents?.type === "leadfallback") {
         const legend = keyContents.unset ? "" : (keyContents.str ?? "");
-        const name = keyContents.title || "Leader with fallback";
+        const name = keyContents.title || "Leader";
         return (
             <div
                 ref={ref}

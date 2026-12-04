@@ -57,12 +57,18 @@ export function effectivePickerMode(mode: PickerMode, editor: string | null | un
 type BindingNames = { macros?: Record<string, string>; tapdances?: Record<string, string>; combos?: Record<string, string> };
 
 /** The open editor's name, as its header shows it ("Combo 3", or the item's own name). */
+/** The Leaders editor opened on the board's fallback character (LeadersPanel). */
+const isFallbackSlot = (editor: string | null | undefined, slot: unknown) =>
+    editor === "leaders" && (slot as { type?: string } | null | undefined)?.type === "fallback";
+
 export function bindingEditorTitle(
     editor: string | null | undefined,
     index: number | null,
     cosmetic?: BindingNames,
+    slot?: unknown,
 ): string {
     if (index === null || !editor) return "the editor";
+    if (isFallbackSlot(editor, slot)) return "Fallback Character";
     switch (editor) {
         case "macros": return cosmetic?.macros?.[String(index)] || `Macro Key ${index}`;
         case "tapdances": return cosmetic?.tapdances?.[String(index)] || `Tap Dance Key ${index}`;
@@ -79,8 +85,9 @@ export function bindingEditorTitle(
  * owner of how the picker header and the back-arrow callout name the editor,
  * so the two always agree. Numbers only, never a custom name.
  */
-export function bindingEditorKind(editor: string | null | undefined, index: number | null): string {
+export function bindingEditorKind(editor: string | null | undefined, index: number | null, slot?: unknown): string {
     if (index === null || !editor) return "this editor";
+    if (isFallbackSlot(editor, slot)) return "Leader Fallback";
     switch (editor) {
         case "macros": return `Macro ${index}`;
         case "tapdances": return `Tap Dance ${index}`;
@@ -93,8 +100,8 @@ export function bindingEditorKind(editor: string | null | undefined, index: numb
 }
 
 /** The picker panel's header while a binding editor is open ("Editing Tap Dance 3"). */
-export const bindingEditorHeading = (editor: string | null | undefined, index: number | null): string =>
-    `Editing ${bindingEditorKind(editor, index)}`;
+export const bindingEditorHeading = (editor: string | null | undefined, index: number | null, slot?: unknown): string =>
+    `Editing ${bindingEditorKind(editor, index, slot)}`;
 
 /**
  * The open item's custom name, shown under the picker header; null when it

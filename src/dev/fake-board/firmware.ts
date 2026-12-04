@@ -73,7 +73,7 @@ export const FLAG4_AUTOMOUSE_LAYERS = 0x80;
 export const FLAG5_APP_RULES = 0x01;
 // flags5 bit 1: the status report (Sval 0x3F).
 export const FLAG5_STATUS_REPORT = 0x02;
-// flags5 bit 2: SV_LEAD_FALLBACK, with the fallback in a Leader entry whose sequence is empty.
+// flags5 bit 2: Sval Leader, with the fallback in a Leader entry whose sequence is empty.
 export const FLAG5_LEADER_FALLBACK = 0x04;
 
 /** What a half's pointing slot holds (the 0x2C reply's detected module). */
@@ -174,7 +174,7 @@ export interface FakeFirmwareOptions {
     autoMouseLayers?: boolean;
     /** Firmware with app rules (0x40, 0x41, GET_INFO byte 22 bit 0). Default true. */
     appRules?: boolean;
-    /** Firmware with SV_LEAD_FALLBACK and its fallback entry (GET_INFO byte 22 bit 2). Default true. */
+    /** Sval Leader firmware, with its fallback entry (GET_INFO byte 22 bit 2). Default true. */
     leaderFallback?: boolean;
     /** The app rules record format the firmware runs: 2 (default), or 1 (the first app rules firmware: 24-byte rules, read as they are). */
     appRulesFormat?: 1 | 2;

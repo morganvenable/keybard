@@ -29,7 +29,7 @@ function showBadge(choice: FakeBoardChoice, wipe: () => void) {
         : choice === "no-module" ? `${FAKE_BOARD_PRODUCT_NAME}, no pointing module`
         : choice === "touchpad-434" ? `${FAKE_BOARD_PRODUCT_NAME}, touchpads, v4.3.4 firmware`
         : choice === "altrepeat" ? `${FAKE_BOARD_PRODUCT_NAME}, one Alt-Repeat entry`
-        : choice === "leader" ? `${FAKE_BOARD_PRODUCT_NAME}, Leader with fallback`
+        : choice === "leader" ? `${FAKE_BOARD_PRODUCT_NAME}, Leader with a fallback`
         : choice === "legends" ? `${FAKE_BOARD_PRODUCT_NAME}, legend samples`
         : choice === "unread" ? `${FAKE_BOARD_PRODUCT_NAME}, some reads unanswered` : FAKE_BOARD_PRODUCT_NAME;
     const reset = document.createElement("button");

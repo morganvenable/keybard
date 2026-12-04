@@ -22,6 +22,7 @@ import { useBindingChanges } from "@/hooks/useBindingChanges";
 import { Input } from "@/components/ui/input";
 import AltRepeatEditor from "./AltRepeatEditor";
 import LeaderEditor from "./LeaderEditor";
+import { leaderHasSequence } from "@/constants/leader-fallback";
 import ComboEditor from "./ComboEditor";
 import MacroEditor from "./MacroEditor";
 import OverrideEditor from "./OverrideEditor";
@@ -66,7 +67,9 @@ const labels = {
 
 
 const BindingEditorContainer: FC<Props> = ({ shouldClose, inline = false, compact = false, onRequestClose, movable = false, stacked = false, bar = false }) => {
-    const { itemToEdit, handleCloseEditor, bindingTypeToEdit } = usePanels();
+    const { itemToEdit, handleCloseEditor, bindingTypeToEdit, initialEditorSlot } = usePanels();
+    // The Leaders editor opened on the board's fallback character (LeadersPanel): no on/off.
+    const editingFallback = bindingTypeToEdit === "leaders" && initialEditorSlot?.type === "fallback";
     const [isClosing, setIsClosing] = useState(false);
     const [yOffset, setYOffset] = useState(0);
     const [isDragging, setIsDragging] = useState(false);
@@ -265,7 +268,7 @@ const BindingEditorContainer: FC<Props> = ({ shouldClose, inline = false, compac
     const getEditorTitle = () => {
         if (!keyboard || itemToEdit === null || !bindingTypeToEdit) return "Data";
         if (!(bindingTypeToEdit in labels)) return "Data";
-        return bindingEditorTitle(bindingTypeToEdit, itemToEdit, keyboard.cosmetic);
+        return bindingEditorTitle(bindingTypeToEdit, itemToEdit, keyboard.cosmetic, initialEditorSlot);
     };
 
     const getHasContent = () => {
@@ -361,7 +364,7 @@ const BindingEditorContainer: FC<Props> = ({ shouldClose, inline = false, compac
                     />
                 </div>
 
-                {bindingTypeToEdit === "leaders" && keyboard?.leaders && itemToEdit !== null && (
+                {bindingTypeToEdit === "leaders" && !editingFallback && keyboard?.leaders && itemToEdit !== null && (
                     <div className="mt-[20px]">
                         <OnOffToggle
                             label="Leader sequence enabled"
@@ -369,6 +372,8 @@ const BindingEditorContainer: FC<Props> = ({ shouldClose, inline = false, compac
                             onToggle={async (enabled) => {
                                 const updatedKeyboard = structuredClone(keyboard);
                                 let options = updatedKeyboard.leaders![itemToEdit].options;
+                                // On with no sequence, it would be the board's fallback: it stays off.
+                                if (enabled && !leaderHasSequence(updatedKeyboard.leaders![itemToEdit])) return;
                                 if (enabled) options |= LeaderOptions.ENABLED;
                                 else options &= ~LeaderOptions.ENABLED;
                                 updatedKeyboard.leaders![itemToEdit].options = options;
@@ -489,9 +494,11 @@ const BindingEditorContainer: FC<Props> = ({ shouldClose, inline = false, compac
         const flip = (options: number, bit: number, on: boolean) => on ? options | bit : options & ~bit;
         switch (bindingTypeToEdit) {
             case "leaders":
-                if (!keyboard.leaders?.[itemToEdit]) return null;
+                if (!keyboard.leaders?.[itemToEdit] || editingFallback) return null;
                 return <BarToggle label="Leader sequence enabled" value={(keyboard.leaders[itemToEdit].options & LeaderOptions.ENABLED) !== 0} onToggle={on => {
-                    const u = structuredClone(keyboard); const e = u.leaders![itemToEdit]; e.options = flip(e.options, LeaderOptions.ENABLED, on); void save(u, "leader");
+                    const u = structuredClone(keyboard); const e = u.leaders![itemToEdit];
+                    // On with no sequence, it would be the board's fallback: it stays off.
+                    if (on && !leaderHasSequence(e)) return; e.options = flip(e.options, LeaderOptions.ENABLED, on); void save(u, "leader");
                 }} />;
             case "overrides":
                 if (!keyboard.key_overrides?.[itemToEdit]) return null;

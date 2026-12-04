@@ -22,7 +22,7 @@ import { cn } from "@/lib/utils";
 import DescriptionBlock from "@/layout/SecondarySidebar/components/DescriptionBlock";
 import EditorKey from "@/layout/SecondarySidebar/components/BindingEditor/EditorKey";
 import {
-    FALLBACK_PROMPT, LEAD_FALLBACK, effectiveLeaderTimeout, LEADER_FALLBACK_REFUSED_EVENT, announceFallbackRefusal, boardHasLeadFallbackKey, fallbackRefusal, hasLeaderFallback,
+    FALLBACK_PROMPT, effectiveLeaderTimeout, fallbackEntryIndex, LEADER_FALLBACK_REFUSED_EVENT, announceFallbackRefusal, fallbackRefusal, hasLeaderFallback,
     leaderFallbackIndex, leaderFallbackKeycode, leaderHasSequence, setLeaderFallback,
 } from "@/constants/leader-fallback";
 
@@ -130,7 +130,6 @@ const LeadersPanel: React.FC = () => {
     const fallbackSupported = isConnected && hasLeaderFallback(keyboard.feature_flags5) && leaders.length > 0;
     const fallbackIdx = leaderFallbackIndex(keyboard);
     const fallbackKeycode = leaderFallbackKeycode(keyboard);
-    const showFallbackKey = boardHasLeadFallbackKey(keyboard);
     const fallbackSelected = selectedTarget?.type === "leaderFallback";
     const listed = (i: number) => i !== fallbackIdx;
 
@@ -242,13 +241,23 @@ const LeadersPanel: React.FC = () => {
         assignKeycode("QK_LEADER");
     };
 
-    // Custom key contents for the placeable key with explicit label
-    const leaderKeyContents: KeyContent = { str: "Leader", type: "special" };
-    const fallbackKeyContents = getKeyContents(keyboard, LEAD_FALLBACK) as KeyContent;
+    // The placeable Leader key: with a fallback set it shows it inside, as on the layout.
+    const leaderKeyContents: KeyContent = fallbackKeycode
+        ? (getKeyContents(keyboard, "QK_LEADER") as KeyContent)
+        : { str: "Leader", type: "special" };
 
-    const handleAssignFallbackKey = () => {
-        if (!isBinding) return;
-        assignKeycode(LEAD_FALLBACK);
+    // The fallback slot opens the Leaders editor on the fallback entry, with the
+    // key picker, as the sequence slots do. Typing a key still sets it.
+    const openFallbackEditor = () => {
+        const index = fallbackEntryIndex(leaders);
+        if (index < 0) {
+            selectLeaderFallback();
+            return;
+        }
+        setItemToEdit(index);
+        setBindingTypeToEdit("leaders");
+        setAlternativeHeader(true);
+        setInitialEditorSlot({ type: "fallback" });
     };
 
     // The one fallback character: a key slot, picked like any binding slot.
@@ -256,7 +265,7 @@ const LeadersPanel: React.FC = () => {
         <EditorKey
             keycode={fallbackKeycode ?? "KC_NO"}
             selected={fallbackSelected}
-            onClick={() => (fallbackSelected ? clearSelection() : selectLeaderFallback())}
+            onClick={() => (fallbackSelected ? clearSelection() : openFallbackEditor())}
             onClear={fallbackKeycode ? () => { void writeFallback(null); } : undefined}
             onDrop={(item) => { void writeFallback(item.keycode); }}
             size="w-10 h-10"
@@ -269,7 +278,7 @@ const LeadersPanel: React.FC = () => {
             editorSlot={0}
         />
     );
-    const fallbackHint = fallbackKeycode ? "Typed when no sequence matches" : "None set. The key acts as Leader.";
+    const fallbackHint = fallbackKeycode ? "Typed when no sequence matches" : "None set";
     // While the slot is selected it waits for a key: the prompt, or why the last key wasn't taken.
     const fallbackState = fallbackRefused ? "refused" : fallbackSelected ? "waiting" : fallbackKeycode ? "set" : "unset";
     const fallbackHintNode = (className: string) => (
@@ -306,26 +315,6 @@ const LeadersPanel: React.FC = () => {
                     </div>
                 </div>
 
-                {showFallbackKey && (
-                    <div className="flex flex-col gap-1 flex-shrink-0">
-                        <div className="w-[45px] h-[45px]">
-                            <Key
-                                isRelative
-                                x={0} y={0} w={1} h={1} row={-1} col={-1}
-                                keycode={LEAD_FALLBACK}
-                                label="Leader"
-                                fullName="Leader with fallback"
-                                keyContents={fallbackKeyContents}
-                                layerColor="sidebar"
-                                headerClassName="bg-kb-sidebar-dark"
-                                variant="medium"
-                                onClick={handleAssignFallbackKey}
-                                disableTooltip={true}
-                            />
-                        </div>
-                    </div>
-                )}
-
                 {fallbackSupported && (
                     <div className="flex flex-col gap-1 flex-shrink-0 rounded-lg bg-gray-50 dark:bg-neutral-800/60 px-2 py-1.5" data-leader-fallback-setting="">
                         <span className="text-[11px] font-semibold text-kb-ink">Fallback character</span>
@@ -349,6 +338,7 @@ const LeadersPanel: React.FC = () => {
                         return (
                             <div
                                 key={i}
+                                data-binding-row={i}
                                 className={cn(
                                     "relative flex flex-col bg-gray-50 dark:bg-neutral-800/60 rounded-lg p-2 cursor-pointer hover:bg-gray-100 dark:hover:bg-neutral-800 transition-colors group",
                                     !enabled && "opacity-50"
@@ -415,24 +405,6 @@ const LeadersPanel: React.FC = () => {
                         onClick={handleAssignLeaderKey}
                         disableTooltip={true}
                     />
-                    {showFallbackKey && (
-                        <Key
-                            isRelative
-                            x={0} y={0} w={1} h={1} row={-1} col={-1}
-                            keycode={LEAD_FALLBACK}
-                            label="Leader"
-                            fullName="Leader with fallback"
-                            keyContents={fallbackKeyContents}
-                            layerColor="sidebar"
-                            className={cn(
-                                "ml-2 border-kb-key-border cursor-pointer",
-                                isBinding && `hover:${hoverBorderColor} hover:${hoverBackgroundColor}`
-                            )}
-                            headerClassName="bg-kb-sidebar-dark"
-                            onClick={handleAssignFallbackKey}
-                            disableTooltip={true}
-                        />
-                    )}
                 </div>
                 {/* Leader Timing Settings */}
                 {isConnected && (isTimeoutSupported || isPerKeySupported || fallbackSupported) && (

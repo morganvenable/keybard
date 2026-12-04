@@ -1,29 +1,25 @@
-// Leader with fallback (firmware: modules/svalboard/core/sval_leader.c).
+// The Leader fallback (firmware: Sval Leader, modules/svalboard/core/sval_leader.c).
 //
-// SV_LEAD_FALLBACK is Svalboard's custom keycode 32 (QK_USER_32). It starts
-// Leader like QK_LEADER; when no sequence matches, it types the board's one
-// fallback character. Plain Leader never types it.
-//
-// The fallback is stored in the Leader table: the first enabled entry whose
-// sequence is empty, with the fallback as its output. Keybard keeps at most one
-// such entry, and only on firmware that reports flags5 bit 2: older firmware
-// would treat an enabled empty entry as "Leader, then nothing".
+// Leader falls back to the board's one fallback character when no sequence
+// matches. The fallback is stored in the Leader table: the first enabled entry
+// whose sequence is empty, with the fallback as its output. Keybard keeps at
+// most one such entry, and writes it only on Sval Leader firmware (GET_INFO
+// byte 22 bit 2): older Leader firmware would treat an enabled empty entry
+// differently. Keybard never leaves an enabled empty entry by accident: an entry
+// with only an output stays off until it has a sequence.
 import { LeaderOptions, type KeyboardInfo, type LeaderEntry } from "@/types/keyboard.types";
 import { keyService } from "@/services/key.service";
 
-export const LEAD_FALLBACK = "SV_LEAD_FALLBACK";
-/** QK_USER_32: the definition's customKeycodes position 32. */
-export const LEAD_FALLBACK_POSITION = 32;
-/** GET_INFO byte 22 (feature_flags5) bit 2: sval_flag5_leader_fallback. */
+/** GET_INFO byte 22 (feature_flags5) bit 2: Sval Leader, with the fallback in an empty-sequence entry. */
 export const SVIL_FLAG5_LEADER_FALLBACK = 0x04;
 
-/** The board stores a fallback (an empty-sequence Leader entry) and runs SV_LEAD_FALLBACK. */
+/** The board runs Sval Leader: an enabled empty-sequence entry is Leader's fallback. */
 export const hasLeaderFallback = (featureFlags5: number | undefined | null): boolean =>
     ((featureFlags5 ?? 0) & SVIL_FLAG5_LEADER_FALLBACK) !== 0;
 
 /**
  * The Leader timeout a board uses in place of a stored 0. Sval Leader firmware
- * (svalboard/qmk #109, which every board reporting the fallback flag runs) uses
+ * (svalboard/qmk #109, seen by the same flag) uses
  * its 1000 ms default; older firmware uses 300 ms (ZERO_REPLACED_SETTINGS).
  */
 export const SVAL_LEADER_TIMEOUT_DEFAULT = 1000;
@@ -35,10 +31,6 @@ export function leaderTimeoutForZero(featureFlags5: number | undefined | null, o
 export function effectiveLeaderTimeout(stored: number | undefined, featureFlags5: number | undefined | null, olderDefault: number): number {
     return stored === undefined || stored === 0 ? leaderTimeoutForZero(featureFlags5, olderDefault) : stored;
 }
-
-/** The board's definition names SV_LEAD_FALLBACK, so it can be placed. */
-export const boardHasLeadFallbackKey = (kb: Pick<KeyboardInfo, "custom_keycodes"> | null | undefined): boolean =>
-    kb?.custom_keycodes?.[LEAD_FALLBACK_POSITION]?.name === LEAD_FALLBACK;
 
 const isEmptyKey = (kc: unknown) => kc === undefined || kc === null || kc === "" || kc === "KC_NO" || kc === 0;
 
@@ -64,13 +56,12 @@ export function leaderFallbackKeycode(kb: Pick<KeyboardInfo, "leaders" | "featur
     return i < 0 ? null : kb!.leaders![i].output;
 }
 
-/** Leader keys: plain Leader and Leader with fallback. */
+/** The Leader key. */
 export function isLeaderKeycode(keycode: string | number | undefined | null): boolean {
     if (keycode === undefined || keycode === null || keycode === "") return false;
     const code = typeof keycode === "number" ? keycode : keyService.parse(keycode);
     if (!Number.isFinite(code) || code <= 0) return false;
-    if (code === keyService.parse("QK_LEADER")) return true;
-    return keyService.stringify(code) === LEAD_FALLBACK;
+    return code === keyService.parse("QK_LEADER");
 }
 
 /** Why a key can't be a combo input, or null when it can. Combos may still output Leader. */
@@ -119,6 +110,19 @@ export function announceFallbackRefusal(reason: string): void {
 }
 
 const blankEntry = (ldrid: number): LeaderEntry => ({ ldrid, sequence: [], output: "KC_NO", options: 0 });
+
+/**
+ * The entry that holds (or would hold) the fallback: the fallback entry, or else
+ * the last free slot, where setLeaderFallback puts a new one. -1 when full.
+ */
+export function fallbackEntryIndex(leaders: readonly LeaderEntry[]): number {
+    const i = leaders.findIndex(isFallbackShaped);
+    if (i >= 0) return i;
+    for (let j = leaders.length - 1; j >= 0; j--) {
+        if (!leaderHasSequence(leaders[j]) && isEmptyKey(leaders[j].output)) return j;
+    }
+    return -1;
+}
 
 /**
  * Sets (keycode) or clears (null) the board's one fallback. A new fallback

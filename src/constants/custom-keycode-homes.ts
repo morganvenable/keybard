@@ -8,7 +8,6 @@ import type { CustomKeycode } from "@/types/keyboard.types";
  * - "pointing": Pointing Devices lists it: every Svalboard pointing key.
  * - "board": Special Keys, More keys, Board and firmware.
  * - "svalboard": the Svalboard group on Special Keys.
- * - "leader": next to Leader, in Special Keys (Other) and the Leaders panel.
  * - "hidden": no picker lists it. A layout that has it still shows it by
  *   name, and Custom keycode can still assign it.
  *
@@ -16,7 +15,7 @@ import type { CustomKeycode } from "@/types/keyboard.types";
  * newer firmware adds, goes to "svalboard", never to Mouse Keys, so a new key
  * is visible without a Keybard release.
  */
-export type CustomKeycodeHome = "mouse" | "pointing" | "board" | "svalboard" | "leader" | "hidden";
+export type CustomKeycodeHome = "mouse" | "pointing" | "board" | "svalboard" | "hidden";
 
 /**
  * Every Svalboard pointing key: exactly the ones the Pointing Devices panel
@@ -51,7 +50,6 @@ const HIDDEN_KEYS: ReadonlySet<string> = new Set(["SV_NATURAL_SCROLL_TOGGLE", "S
 const BOARD_KEYS: ReadonlySet<string> = new Set(["SV_TURBO_SCAN", "SV_OUTPUT_STATUS"]);
 
 export function customKeycodeHome(name: string): CustomKeycodeHome {
-    if (name === "SV_LEAD_FALLBACK") return "leader";
     if (HIDDEN_KEYS.has(name)) return "hidden";
     if (POINTING_KEYS.has(name)) return "pointing";
     if (BOARD_KEYS.has(name)) return "board";

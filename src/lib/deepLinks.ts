@@ -34,8 +34,8 @@
  *   shifted-legends checks, LEGEND_SEED_KEYS in seed.ts; fresh on every load).
  *   ?fakeBoard=altrepeat is this firmware with one Alt-Repeat entry, to review the
  *   Alt-Repeat panel with an entry (fresh on every load).
- *   ?fakeBoard=leader is this firmware with Leader with fallback in place of the
- *   comma on layer 0, comma as the fallback and two sequences (seedLeader in
+ *   ?fakeBoard=leader is this firmware with Leader in place of the comma on
+ *   layer 0, comma as Leader's fallback and two sequences (seedLeader in
  *   seed.ts; fresh on every load).
  *   ?fakeBoard=leader0 is firmware from before x4.3.3 whose settings reset
  *   stored a leader timeout of 0 (fresh on every load).

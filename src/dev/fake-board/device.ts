@@ -32,9 +32,9 @@ export interface FakeSvalboardOptions {
     autoMouseLayers?: boolean;
     /** Firmware with app rules (0x40, 0x41). Default true. */
     appRules?: boolean;
-    /** Firmware with SV_LEAD_FALLBACK (GET_INFO byte 22 bit 2). Default true. */
+    /** Sval Leader firmware: an enabled empty Leader entry is the fallback (GET_INFO byte 22 bit 2). Default true. */
     leaderFallback?: boolean;
-    /** Leader with fallback on comma, two sequences and a 1000 ms timeout (seedLeader). Fresh on every load. */
+    /** Leader on comma with comma as its fallback, two sequences and a 1000 ms timeout (seedLeader). Fresh on every load. */
     seedLeader?: boolean;
     /** A PMW3389 trackball on the left half, the touchpad on the right. Default false. */
     leftTrackball?: boolean;
