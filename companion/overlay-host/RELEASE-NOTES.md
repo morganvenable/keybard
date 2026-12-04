@@ -6,9 +6,7 @@ This release is a portable ZIP for 64-bit Windows 10 and 11, not a signed instal
 
 ## Coming next
 
-- **App Layers on GNOME (Linux, Wayland):** Keybard Overlay brings a small GNOME extension that tells it which app is in front. Turn it on once from the overlay's menu or Keybard's App Layers panel, then log out and back in.
-- **Reload button:** a circular-arrow button beside the overlay's collapse button reads the board layout again, as **Reload board layout** in the menu does.
-- **Overlay no longer goes blank for good:** after a sleep or a pause, the overlay could stay empty until you reloaded the layout; it now gets its layout back by itself. A crashed overlay page loads again by itself, and the overlay writes `overlay.log` in its data folder.
+- **App Layers on GNOME (Linux, Wayland), test feature:** Keybard Overlay brings a small GNOME extension that tells it which app is in front. Turn it on once from the overlay's menu or Keybard's App Layers panel, then log out and back in.
 
 ## New in x4.6.9
 
