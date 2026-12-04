@@ -7,7 +7,13 @@ export type HostPlatform = 'windows' | 'macos' | 'linux';
 export interface HostApp { key: string; name: string }
 /** Linux only: whether website rules can read the browser's address (AT-SPI answers), from Hosts that say. */
 export type HostSites = 'ready' | 'off';
-export interface HostApps { platform: HostPlatform; foreground: HostApp | null; apps: HostApp[]; sites?: HostSites }
+/**
+ * GNOME on Wayland only: whether Keybard Overlay's GNOME extension, which says which window is in
+ * front, runs ('active'), waits for the next login, is off, or isn't installed.
+ */
+export type HostGnome = 'active' | 'needs-login' | 'off' | 'missing';
+export interface HostApps { platform: HostPlatform; foreground: HostApp | null; apps: HostApp[]; sites?: HostSites; gnome?: HostGnome }
+const GNOME_STATES: readonly string[] = ['active', 'needs-login', 'off', 'missing'];
 
 let token = '';
 
@@ -30,6 +36,7 @@ export function parseHostApps(data: unknown): HostApps | null {
     apps.sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
     const out: HostApps = { platform: d.platform, foreground: isApp(d.foreground) ? { key: d.foreground.key, name: d.foreground.name } : null, apps };
     if (d.sites === 'ready' || d.sites === 'off') out.sites = d.sites;
+    if (typeof d.gnome === 'string' && GNOME_STATES.includes(d.gnome)) out.gnome = d.gnome as HostGnome;
     return out;
 }
 
@@ -53,6 +60,35 @@ export async function fetchHostApps(): Promise<HostApps | null> {
         if (r.status === 403 && await bootstrap(base)) r = await get();
         if (!r.ok) return null;
         return parseHostApps(await r.json());
+    } catch {
+        return null;
+    }
+}
+
+export interface GnomeInstall { ok: boolean; message: string; gnome?: HostGnome }
+
+/**
+ * GNOME on Wayland: asks Keybard Overlay to install and turn on its bundled GNOME extension
+ * (POST /api/host/gnome-extension). Null when the Host can't be reached or doesn't offer it.
+ */
+export async function installGnomeExtension(): Promise<GnomeInstall | null> {
+    const base = hostBaseInUse();
+    if (base === null) return null;
+    try {
+        if (!token && !await bootstrap(base)) return null;
+        const post = () => fetch(`${base}/api/host/gnome-extension`, {
+            method: 'POST', cache: 'no-store', body: '{}',
+            headers: { 'Content-Type': 'application/json', 'X-Keybard-Token': token },
+            signal: AbortSignal.timeout(60000),
+        });
+        let r = await post();
+        if (r.status === 403 && await bootstrap(base)) r = await post();
+        if (!r.ok) return null;
+        const d = await r.json() as Record<string, unknown>;
+        if (typeof d.ok !== 'boolean' || typeof d.message !== 'string') return null;
+        const out: GnomeInstall = { ok: d.ok, message: d.message };
+        if (typeof d.gnome === 'string' && GNOME_STATES.includes(d.gnome)) out.gnome = d.gnome as HostGnome;
+        return out;
     } catch {
         return null;
     }

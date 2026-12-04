@@ -5,6 +5,7 @@
 #   ./keybard-overlay --wayland    start as a native Wayland window instead
 #   ./keybard-overlay --diagnose   write a report to send back, then exit
 #   ./keybard-overlay --install-desktop-entry   add Keybard Overlay to the app menu
+#   ./keybard-overlay --install-gnome-extension GNOME on Wayland: let App Layers see the app in front
 #   ./keybard-overlay --paranoid   paranoid mode (needs Chrome, Edge or Chromium)
 #
 # Every run is logged to ~/.local/state/keybard-overlay/overlay.log.
@@ -22,6 +23,7 @@ for a in "$@"; do
     --x11) platform=xcb ;;
     --diagnose) diagnose=1 ;;
     --install-desktop-entry) desktop=1 ;;
+    --install-gnome-extension) exec "$PY" -B -m keybard_host --install-gnome-extension ;;
     *) args+=("$a") ;;
   esac
 done

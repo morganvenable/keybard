@@ -11,6 +11,7 @@ const state = vi.hoisted(() => ({
     write: vi.fn(async () => 1),
     read: vi.fn(async () => ({ rules: [], enabled: true })),
     hostApps: null as unknown,
+    install: vi.fn(async () => null as unknown),
 }));
 
 vi.mock("@/contexts/KeyboardContext", () => ({
@@ -23,7 +24,7 @@ vi.mock("@/contexts/KeyboardContext", () => ({
     }),
 }));
 vi.mock("@/contexts/ChangesContext", () => ({ useChanges: () => ({ queue: state.queue }) }));
-vi.mock("@/features/trainer/host-apps", () => ({ fetchHostApps: async () => state.hostApps }));
+vi.mock("@/features/trainer/host-apps", () => ({ fetchHostApps: async () => state.hostApps, installGnomeExtension: state.install }));
 vi.mock("@/services/app-rules", async (importOriginal) => ({
     ...(await importOriginal<typeof import("@/services/app-rules")>()),
     writeAppRules: state.write,
@@ -396,5 +397,40 @@ describe("AppRulesSection", () => {
         mac.rerender();
         expect(screen.getByTestId("app-rule-site-hint").textContent).toBe("Matches onshape.com and every address under it.");
         expect(screen.getByLabelText("Rule 1 website").getAttribute("title")).toMatch(/Safari, Chrome, Edge, Brave, Arc and Vivaldi/);
+    });
+
+    it("on GNOME without its extension, says so once and turns it on from the Host", async () => {
+        const site = { ...blank, key: "site:onshape.com", appId: appId("site:onshape.com"), text: "onshape.com", flags: 2 };
+        state.keyboard = board([site]);
+        state.hostApps = { platform: "linux", foreground: null, apps: [], sites: "off", gnome: "missing" };
+        state.install.mockImplementation(async () => ({ ok: true, message: "Installed.", gnome: "needs-login" }));
+        const view = renderSection();
+        await act(async () => { await Promise.resolve(); });
+        view.rerender();
+        const note = screen.getByTestId("app-rules-gnome");
+        expect(note.textContent).toContain("App Layers on GNOME needs Keybard Overlay's GNOME extension.");
+        // The website rule doesn't blame AT-SPI: the note above says what's missing.
+        expect(screen.getByTestId("app-rule-site-hint").textContent).toBe("Matches onshape.com and every address under it.");
+        await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Turn on" })); await Promise.resolve(); });
+        view.rerender();
+        expect(state.install).toHaveBeenCalledTimes(1);
+        expect(screen.getByTestId("app-rules-gnome").textContent).toBe("Log out and back in once to start App Layers on GNOME.");
+        expect(screen.queryByRole("button", { name: "Turn on" })).toBeNull();
+        view.unmount();
+        // A failure shows the Host's line; a running extension shows nothing.
+        state.hostApps = { platform: "linux", foreground: null, apps: [], sites: "off", gnome: "off" };
+        state.install.mockImplementation(async () => ({ ok: false, message: "gnome-extensions enable failed", gnome: "off" }));
+        const failed = renderSection();
+        await act(async () => { await Promise.resolve(); });
+        failed.rerender();
+        await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Turn on" })); await Promise.resolve(); });
+        failed.rerender();
+        expect(screen.getByTestId("app-rules-gnome-error").textContent).toBe("gnome-extensions enable failed");
+        failed.unmount();
+        state.hostApps = { platform: "linux", foreground: null, apps: [], sites: "ready", gnome: "active" };
+        const active = renderSection();
+        await act(async () => { await Promise.resolve(); });
+        active.rerender();
+        expect(screen.queryByTestId("app-rules-gnome")).toBeNull();
     });
 });

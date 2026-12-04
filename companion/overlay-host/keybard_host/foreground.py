@@ -459,13 +459,16 @@ class _Nothing:
 
 def linux_source(environ=None, which=shutil.which):
     """Wayland: the compositor's own tool where there is one (sway, Hyprland, KDE Plasma with
-    kdotool); others (GNOME) don't tell other apps which window is in front, so nothing. X11: libX11."""
+    kdotool, GNOME with Keybard Overlay's GNOME extension, gnome.py); others don't tell other apps
+    which window is in front, so nothing. X11: libX11."""
     environ = os.environ if environ is None else environ
     if environ.get('SWAYSOCK') and which('swaymsg'): return _Sway()
     if environ.get('HYPRLAND_INSTANCE_SIGNATURE') and which('hyprctl'): return _Hyprland()
     if environ.get('WAYLAND_DISPLAY') or environ.get('XDG_SESSION_TYPE') == 'wayland':
         desktops = (environ.get('XDG_CURRENT_DESKTOP') or '').split(':')
         if any(d.upper() == 'KDE' for d in desktops) and which('kdotool'): return _Kde()
+        from . import gnome
+        if gnome.is_gnome_wayland(environ): return gnome.GnomeFocus()
         # XWayland's _NET_ACTIVE_WINDOW goes stale while a Wayland window is in front: never use it.
         return _Nothing()
     if environ.get('DISPLAY'):
@@ -504,8 +507,7 @@ def foreground_app(src=None):
 
 def foreground_window(src=None):
     """(window, (key, display name) or None, title) of the window in front. The window and title
-    are None where only the app is known (macOS gives no title; GNOME on Wayland says nothing):
-    site rules then use the program."""
+    are None where only the app is known (macOS gives no title): site rules then use the program."""
     src = src or source()
     try:
         if hasattr(src, 'foreground_window'): return src.foreground_window()
@@ -538,14 +540,28 @@ def linux_sites(src=None, check=None, clock=None):
         if _sites is None or now - _sites_at > 30:
             if check is None:
                 from .atspi import status as check
-            src = src or source()
-            _sites, _sites_at = check(not isinstance(src, _Nothing)), now
+            _sites, _sites_at = sites_status(src or source(), check), now
         return _sites
+
+
+def sites_status(src, check):
+    """linux_sites without the wait: on GNOME without its extension, the line that says how to turn it on."""
+    if hasattr(src, 'knows_windows') and not src.knows_windows():
+        from .gnome import LINES, status as gnome_status
+        return 'off', LINES[gnome_status(src)]
+    return check(knows_windows(src))
+
+
+def knows_windows(src):
+    """Whether the source can say which window is in front (GNOME: only while its extension runs)."""
+    if hasattr(src, 'knows_windows'): return src.knows_windows()
+    return not isinstance(src, _Nothing)
 
 
 def apps_snapshot(src=None, platform=None, sites=linux_sites):
     """The /api/host/apps reply. On Linux, `sites` says whether website rules can work here:
-    'ready' (AT-SPI answers) or 'off'."""
+    'ready' (AT-SPI answers) or 'off'. On GNOME on Wayland, `gnome` says whether Keybard Overlay's
+    GNOME extension runs: 'active', 'needs-login', 'off' or 'missing' (gnome.status)."""
     front = foreground_app(src)
     out = dict(platform=platform_name(platform),
                foreground=dict(key=front[0], name=front[1]) if front else None,
@@ -553,4 +569,8 @@ def apps_snapshot(src=None, platform=None, sites=linux_sites):
     if out['platform'] == 'linux':
         try: out['sites'] = sites(src)[0]
         except Exception: out['sites'] = 'off'  # noqa: BLE001 - never fail the reply over it
+        from . import gnome
+        if isinstance(src or source(), gnome.GnomeFocus):
+            try: out['gnome'] = gnome.status(src or source())
+            except Exception: out['gnome'] = 'missing'  # noqa: BLE001
     return out
