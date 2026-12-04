@@ -9,7 +9,7 @@ import { keyService } from "@/services/key.service";
 import type { CustomKeycode } from "@/types/keyboard.types";
 import {
     blankBoard, COLS, COMBO_SIZE, LABEL_SIZE, LABEL_TYPE_COMBO, LABEL_TYPE_LAYER, LABEL_TYPE_MACRO,
-    LABEL_TYPE_TAP_DANCE, LAYERS, LEADER_SIZE, ROWS, TAP_DANCE_SIZE, type FakeBoardState,
+    LABEL_TYPE_TAP_DANCE, LAYERS, LEADER_SIZE, ROWS, TABLE_ENTRIES, TAP_DANCE_SIZE, type FakeBoardState,
 } from "./board";
 import { DEFINITION, FRAGMENT_INSTANCE_COUNT } from "./definition";
 import { KEYCODES_VERSION } from "./firmware";
@@ -142,7 +142,7 @@ export function seedLeader(state: FakeBoardState) {
     };
     entry(0, ["KC_E", "KC_M"], "M0", LEADER_ENABLED);
     entry(1, ["KC_T", "KC_Y"], "KC_PSCR", LEADER_ENABLED);
-    entry(2, [], "KC_COMMA", LEADER_ENABLED);
+    entry(TABLE_ENTRIES - 1, [], "KC_COMMA", LEADER_ENABLED); // the last slot, as Keybard places it
     put16(state.qmkSettings, 40, 1000); // leader_timeout: SVAL_DEFAULT_LEADER_TIMEOUT
 }
 

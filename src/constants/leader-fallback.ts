@@ -70,7 +70,8 @@ export const FALLBACK_LEADER_REFUSAL = "A Leader key can't be the fallback.";
 const blankEntry = (ldrid: number): LeaderEntry => ({ ldrid, sequence: [], output: "KC_NO", options: 0 });
 
 /**
- * Sets (keycode) or clears (null) the board's one fallback. Returns the edited
+ * Sets (keycode) or clears (null) the board's one fallback. A new fallback
+ * takes the last free slot. Returns the edited
  * leaders and the indices to write, or null when there's no free slot for a new
  * fallback. Every other fallback-shaped entry is turned off, so the board has
  * exactly one.
@@ -83,7 +84,10 @@ export function setLeaderFallback(
     const changed: number[] = [];
     let index = next.findIndex(isFallbackShaped);
     if (keycode !== null && index < 0) {
-        index = next.findIndex((e) => !leaderHasSequence(e) && isEmptyKey(e.output));
+        // The last free slot, so the sequence list (the slots before it) shows no gap.
+        for (let i = next.length - 1; i >= 0 && index < 0; i--) {
+            if (!leaderHasSequence(next[i]) && isEmptyKey(next[i].output)) index = i;
+        }
         if (index < 0) return null;
     }
     next.forEach((e, i) => {

@@ -71,7 +71,7 @@ def run(browser, scheme: str, position: str):
     setting.get_by_role("button").first.click()
     apply_all(page)
     expect(page.locator('[data-lead-fallback="unset"]').first).to_be_visible(timeout=8000)
-    page.wait_for_function("(() => { const l = window.keybardFakeBoard.device.state.leader; const o = 2 * 14; return (l[o + 13] & 0x80) === 0; })()", timeout=8000)
+    page.wait_for_function("(() => { const l = window.keybardFakeBoard.device.state.leader; const o = 255 * 14; return (l[o + 13] & 0x80) === 0; })()", timeout=8000)
     page.mouse.move(1590, 600)
     page.wait_for_timeout(600)
     shot(page, f"leaders-unset-{tag}")

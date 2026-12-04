@@ -31,11 +31,12 @@ describe('the fallback in the Leader table', () => {
         expect(leaderFallbackKeycode({ leaders: blanks(4), feature_flags5: SVIL_FLAG5_LEADER_FALLBACK })).toBeNull();
     });
 
-    it('is set in the first blank slot, and written as an enabled entry with an empty sequence', () => {
+    it('is set in the last blank slot, and written as an enabled entry with an empty sequence', () => {
         const leaders = [entry(0, ['KC_A'], 'KC_B', ON), entry(1, ['KC_C']), ...blanks(2).map((e, i) => ({ ...e, ldrid: i + 2 }))];
         const r = setLeaderFallback(leaders, 'KC_COMMA')!;
-        expect(r.changed).toEqual([2]);
-        expect(r.leaders[2]).toEqual(entry(2, [], 'KC_COMMA', ON));
+        expect(r.changed).toEqual([3]);
+        expect(r.leaders[3]).toEqual(entry(3, [], 'KC_COMMA', ON));
+        expect(r.leaders[2]).toEqual(leaders[2]);
         expect(r.leaders[0]).toEqual(leaders[0]);
     });
 
