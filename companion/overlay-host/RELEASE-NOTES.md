@@ -8,6 +8,14 @@ This release is a portable ZIP for 64-bit Windows 10 and 11, not a signed instal
 
 - **App Layers on GNOME (Linux, Wayland), test feature:** Keybard Overlay brings a small GNOME extension that tells it which app is in front. Turn it on once from the overlay's menu or Keybard's App Layers panel, then log out and back in.
 
+## New in x4.6.10
+
+Goes with Svalboard firmware x4.6.10, and bundles the Keybard that next.keybard.svalboard.com now runs:
+
+- **Leader fallback:** set it in the Leaders panel, and Leader keys show the fallback character.
+- **App Layers on GNOME (Wayland), test feature:** turn it on from the Overlay's menu or Keybard's App Layers panel, then log out and back in once.
+- **Mac test build:** a separate Keybard Overlay for macOS, unsigned, for testers; see README-MAC.md for how to open it.
+
 ## New in x4.6.9
 
 Goes with Svalboard firmware x4.6.9, and bundles the Keybard that next.keybard.svalboard.com now runs:
