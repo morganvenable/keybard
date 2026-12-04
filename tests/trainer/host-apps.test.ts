@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { fetchHostApps, parseHostApps, resetHostAppsForTests } from "@/features/trainer/host-apps";
+import { fetchHostApps, installGnomeExtension, parseHostApps, resetHostAppsForTests } from "@/features/trainer/host-apps";
 
 const json = (status: number, body: unknown) => ({ ok: status >= 200 && status < 300, status, json: async () => body }) as Response;
 
@@ -51,5 +51,24 @@ describe("Keybard Host running apps", () => {
             return (init?.headers as Record<string, string>)["X-Keybard-Token"] === "t2" ? json(200, { platform: "linux", apps: [] }) : json(403, {});
         }));
         expect(await fetchHostApps()).toEqual({ platform: "linux", foreground: null, apps: [] });
+    });
+
+    it("keeps whether GNOME's extension runs, when the Host says", () => {
+        expect(parseHostApps({ platform: "linux", apps: [], gnome: "needs-login" })?.gnome).toBe("needs-login");
+        expect(parseHostApps({ platform: "linux", apps: [], gnome: "maybe" })).not.toHaveProperty("gnome");
+    });
+
+    it("asks the Host to turn on the GNOME extension with its token", async () => {
+        const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+            if (url.endsWith("/api/host/bootstrap")) return json(200, { apiVersion: 1, token: "t1" });
+            expect(init?.method).toBe("POST");
+            expect((init?.headers as Record<string, string>)["X-Keybard-Token"]).toBe("t1");
+            return json(200, { ok: true, message: "Installed.", gnome: "needs-login" });
+        });
+        vi.stubGlobal("fetch", fetchMock);
+        expect(await installGnomeExtension()).toEqual({ ok: true, message: "Installed.", gnome: "needs-login" });
+        expect(fetchMock.mock.calls[1][0]).toBe("/api/host/gnome-extension");
+        fetchMock.mockImplementation(async () => json(404, { error: "Not on GNOME on Wayland" }));
+        expect(await installGnomeExtension()).toBeNull();
     });
 });

@@ -76,7 +76,8 @@ def load_paranoid_page(assets):
     return data.replace(b'<html lang="en">', b'<html lang="en" data-keybard-host="true">', 1)
 
 
-def make_server(state, assets, dispatch, port=0, remote_origins=REMOTE_ORIGINS, paranoid=False, page=None, apps=apps_snapshot):
+def make_server(state, assets, dispatch, port=0, remote_origins=REMOTE_ORIGINS, paranoid=False, page=None, apps=apps_snapshot,
+                gnome_install=None):
     # In paranoid mode `page` is the verified page bytes; nothing else is served.
     remote_origins = frozenset(remote_origins)
     # Which release this is and which Keybard it serves, so Keybard can tell the user.
@@ -206,6 +207,13 @@ def make_server(state, assets, dispatch, port=0, remote_origins=REMOTE_ORIGINS, 
                     if paranoid or not self.origin_ok(): return self.reply({'error': 'Local origin required'}, 403)
                     dispatch({'op': 'quit'})
                     return self.reply({'accepted': True}, 202)
+                if self.path == '/api/host/gnome-extension':
+                    # GNOME on Wayland: install and turn on Keybard Overlay's own GNOME extension, on a
+                    # click in Keybard's App Layers panel (gnome.install: nothing but the bundled copy).
+                    if gnome_install is None: return self.reply({'error': 'Not on GNOME on Wayland'}, 404)
+                    ok, message = gnome_install()
+                    snapshot = apps()
+                    return self.reply(dict(ok=ok, message=message, gnome=snapshot.get('gnome')))
                 if self.path != '/api/host/command': return self.reply({'error': 'Unknown API'}, 404)
                 op = value.get('op')
                 if op not in ('show', 'place', 'connect', 'disconnect', 'reload', 'refresh', 'scan', 'practice', 'pointingLook'):

@@ -16,7 +16,7 @@ import OnOffToggle from "@/components/ui/OnOffToggle";
 import { useChanges } from "@/contexts/ChangesContext";
 import { useKeyboard } from "@/contexts/KeyboardContext";
 import { usePrefersReducedMotion } from "@/hooks/usePrefersReducedMotion";
-import { fetchHostApps, type HostApps, type HostPlatform } from "@/features/trainer/host-apps";
+import { fetchHostApps, installGnomeExtension, type HostApps, type HostPlatform } from "@/features/trainer/host-apps";
 import { isMacOS } from "@/lib/platform";
 import { pickableLayers } from "@/utils/automouse-layers";
 import { cn } from "@/lib/utils";
@@ -50,6 +50,10 @@ const SITE_LINUX_OFF = "Websites need the AT-SPI accessibility service.";
 /** Chrome-based browsers look for accessibility only when they start. */
 const SITE_LINUX_RESTART = "Restart Chrome-based browsers once for websites.";
 const SITE_RETYPE = "Retype this site to edit it.";
+/** GNOME on Wayland: the window in front is known only through Keybard Overlay's GNOME extension. */
+export const GNOME_NEEDED = "App Layers on GNOME needs Keybard Overlay's GNOME extension.";
+export const GNOME_LOGIN = "Log out and back in once to start App Layers on GNOME.";
+const GNOME_FAILED = "Keybard Overlay couldn't turn it on.";
 const TOO_LONG = `Names can be at most ${APP_RULE_TEXT_MAX} bytes.`;
 const NO_ROOM = "Not enough room left on the board.";
 const BROWSERS: Record<HostPlatform, string> = {
@@ -173,7 +177,9 @@ function RuleCard({ keyboard, rule, index, active, hostApps, platform, compact, 
     const indent = compact ? "pl-0" : "pl-10";
     // Linux: websites work only with a Host that reads addresses through AT-SPI, and says so.
     const linuxSites = platform === "linux" ? hostApps?.sites : undefined;
-    const linuxBlocked = platform === "linux" && linuxSites !== "ready";
+    // GNOME without its extension: the panel says so once, above the rules.
+    const gnomeOff = platform === "linux" && !!hostApps?.gnome && hostApps.gnome !== "active";
+    const linuxBlocked = platform === "linux" && linuxSites !== "ready" && !gnomeOff;
     const line = notice ?? (website
         ? problem ?? (unknown ? SITE_RETYPE
             : linuxBlocked ? (linuxSites === "off" ? SITE_LINUX_OFF : SITE_LINUX_OLD_HOST)
@@ -359,6 +365,8 @@ function AppRulesEditor({ compact, inPanel }: { compact: boolean; inPanel: boole
     const { keyboard, setKeyboard, isConnected } = useKeyboard();
     const { queue } = useChanges();
     const [hostApps, setHostApps] = useState<HostApps | null>(null);
+    const [gnomeBusy, setGnomeBusy] = useState(false);
+    const [gnomeMessage, setGnomeMessage] = useState<string | null>(null);
     const [activeRule, setActiveRule] = useState<number | null>(null);
     const [notice, setNotice] = useState<{ index: number; text: string } | null>(null);
     const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -458,6 +466,15 @@ function AppRulesEditor({ compact, inPanel }: { compact: boolean; inPanel: boole
     };
 
     const full = list.length >= APP_RULES_MAX;
+    const gnome = hostApps?.platform === "linux" ? hostApps.gnome : undefined;
+    const turnOnGnome = async () => {
+        setGnomeBusy(true);
+        const result = await installGnomeExtension();
+        setGnomeBusy(false);
+        setGnomeMessage(result && !result.ok ? result.message : result ? null : GNOME_FAILED);
+        if (result?.gnome) setHostApps((cur) => (cur ? { ...cur, gnome: result.gnome } : cur));
+        if (result?.gnome === "active") void fetchHostApps().then((apps) => { if (apps) setHostApps(apps); });
+    };
     // Each rule's drag ID follows it through moves, adds and deletes.
     if (ids.current.length !== list.length) ids.current = list.map(() => ++lastId.current);
     const at = (id: UniqueIdentifier) => ids.current.indexOf(Number(id));
@@ -496,6 +513,22 @@ function AppRulesEditor({ compact, inPanel }: { compact: boolean; inPanel: boole
                 />
             </div>
             {readOnly && <p role="note" className="text-sm text-kb-warn-ink" data-testid="app-rules-old-firmware">Update the firmware to edit App Layers.</p>}
+            {gnome && gnome !== "active" && (
+                <div role="note" className="flex max-w-[560px] flex-wrap items-center gap-2 text-sm text-kb-warn-ink" data-testid="app-rules-gnome">
+                    <span>{gnome === "needs-login" ? GNOME_LOGIN : GNOME_NEEDED}</span>
+                    {gnome !== "needs-login" && (
+                        <button
+                            type="button"
+                            className="whitespace-nowrap rounded-md border border-kb-gray-border px-3 py-1 text-sm font-medium text-kb-ink hover:bg-kb-gray-border/40 disabled:pointer-events-none disabled:opacity-40"
+                            disabled={gnomeBusy}
+                            onClick={() => void turnOnGnome()}
+                        >
+                            {gnomeBusy ? "Turning on…" : "Turn on"}
+                        </button>
+                    )}
+                    {gnomeMessage && <span className="w-full" data-testid="app-rules-gnome-error">{gnomeMessage}</span>}
+                </div>
+            )}
             {!rules ? (
                 <p role="alert" className="text-sm text-kb-warn-ink">Keybard couldn't read the app rules from the board. Reconnect to try again.</p>
             ) : (

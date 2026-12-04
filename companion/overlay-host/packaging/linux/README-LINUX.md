@@ -109,6 +109,12 @@ Only if your board's firmware has App Layers. In Keybard, add a rule for a websi
 
 Keybard Overlay reads the browser's address bar through AT-SPI, the desktop's accessibility service. While a board has a website rule it turns the desktop's accessibility on, and off again when you quit. **Restart Chrome, Chromium, Brave or Edge once** after adding your first website rule: they only look for accessibility when they start. Firefox needs no restart.
 
+### App Layers on GNOME (Wayland)
+
+GNOME on Wayland doesn't tell other apps which window is in front, so Keybard Overlay brings its own small GNOME extension. Turn it on once: **Turn on App Layers for GNOME** in Keybard Overlay's ⋯ menu (or tray menu), or **Turn on** in Keybard's App Layers panel. Then log out and back in once. The extension shares only the front window's app ID, title and process ID with Keybard Overlay; it reads no keys and uses no network. Keybard Overlay updates it by itself when a newer one comes with an update.
+
+If the menu doesn't work, run `./keybard-overlay --install-gnome-extension` (it runs `gnome-extensions install` and `gnome-extensions enable`, as you, no root), then log out and back in.
+
 `./keybard-overlay --probe-sites` checks this without a board: bring a browser to the front within 5 seconds, and it prints the host name it read and how long it took.
 
 | # | Check | Works? | Notes |
@@ -119,6 +125,8 @@ Keybard Overlay reads the browser's address bar through AT-SPI, the desktop's ac
 | 18 | Chrome or Chromium: the same | | |
 | 19 | A new tab (Ctrl+T) and typing in the address bar never keep the website's layer on | | |
 | 20 | After Quit, the desktop's accessibility setting is back as it was (GNOME: Settings, Accessibility) | | |
+| 21 | GNOME on Wayland: Keybard's App Layers panel says the extension is needed; **Turn on** says to log out and back in | | |
+| 22 | GNOME on Wayland, after logging back in: program rules and website rules work as in 17 to 19 | | |
 
 ## 5. Send back one report
 
@@ -138,9 +146,9 @@ Every run is also logged to `~/.local/state/keybard-overlay/overlay.log`.
 - **No tray icon on GNOME:** plain GNOME has no tray. Ubuntu's desktop includes one; on Fedora and others, install the "AppIndicator and KStatusNotifierItem Support" GNOME extension. The overlay still works without the tray; **Open Keybard** is then reached from Keybard itself, and Ctrl+C in the terminal quits.
 - **A missing library error** (for example `libnss3` or `libasound`): install your distribution's `nss` and `alsa-lib` (or `libnss3` and `libasound2`) packages, and send the report.
 - **Black box behind the keys on X11:** the overlay needs a compositor to be see-through. GNOME, KDE Plasma and Cinnamon always have one; on Xfce turn on Settings > Window Manager Tweaks > Compositor; with i3 and other plain window managers, run a compositor such as picom.
-- **Website rules never match:** run `--probe-sites`. "AT-SPI: off" says why (install your distribution's `at-spi2-core` package; GNOME on Wayland can't say which window is in front). "none (not-found)" with a Chrome-based browser means it was started before accessibility was on: restart it. Flatpak and Snap browsers are untested.
+- **Website rules never match:** run `--probe-sites`. "AT-SPI: off" says why (install your distribution's `at-spi2-core` package; on GNOME on Wayland, turn on the GNOME extension above). "none (not-found)" with a Chrome-based browser means it was started before accessibility was on: restart it. Flatpak and Snap browsers are untested.
 - **Port in use:** if something else uses port 5178, start with `--port 5179`.
 
 ## Removing it
 
-Delete the AppImage or the `KeybardOverlay` folder. Settings are under `~/.local/share` and logs under `~/.local/state/keybard-overlay`. To remove the board permission rule: `sudo rm /etc/udev/rules.d/60-svalboard.rules`.
+Delete the AppImage or the `KeybardOverlay` folder. Settings are under `~/.local/share` and logs under `~/.local/state/keybard-overlay`. To remove the board permission rule: `sudo rm /etc/udev/rules.d/60-svalboard.rules`. To remove the GNOME extension: `gnome-extensions uninstall keybard-overlay-focus@svalboard.com`.

@@ -374,6 +374,7 @@ class OverlayControls(QWidget):
 class Host(QObject):
     # Site rules: the address bar was read (on its own thread); decide the app again at once.
     site_read = Signal()
+    gnome_done = Signal(bool, str)
 
     def __init__(self, app, assets, state, port, remote_origins=(), paranoid=False, page=None, log_app_rules=False, only_boards=None):
         super().__init__()
@@ -402,7 +403,10 @@ class Host(QObject):
         # Paranoid mode trusts no website, only the Keybard this host serves itself.
         self.paranoid = paranoid
         self.keybard_url = KEYBARD_URL
-        self.server = make_server(state, assets, self.bridge.command.emit, port, set() if paranoid else REMOTE_ORIGINS | set(remote_origins), paranoid, page)
+        from . import gnome
+        self.gnome_session = gnome.is_gnome_wayland()
+        self.server = make_server(state, assets, self.bridge.command.emit, port, set() if paranoid else REMOTE_ORIGINS | set(remote_origins), paranoid, page,
+                                  gnome_install=self.install_gnome if self.gnome_session else None)
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
         self.url = f'http://127.0.0.1:{self.server.server_port}/'
         self.surface = Surface(self.server.server_port)
@@ -448,6 +452,14 @@ class Host(QObject):
         menu.addSeparator()
         menu.addAction('Place at bottom', self.place)
         menu.addSeparator(); menu.addAction('Reload board layout', lambda: self.command(dict(op='reload')))
+        if self.gnome_session:
+            # GNOME on Wayland says which window is in front only through Keybard Overlay's own extension.
+            from .gnome import MENU_ITEM
+            menu.addAction(MENU_ITEM, self.turn_on_gnome)
+            self.controls.more.menu().addSeparator()
+            self.controls.more.menu().addAction(MENU_ITEM, self.turn_on_gnome)
+            self.gnome_done.connect(self.gnome_result)
+            threading.Thread(target=self.check_gnome, daemon=True).start()
         menu.addAction('Quit Keybard Overlay', app.quit)
         self.tray.setContextMenu(menu); info = build_info(); self.tray.setToolTip(build_label(info))
         self.tray.activated.connect(lambda reason: self.open_controls() if reason == QSystemTrayIcon.DoubleClick else None)
@@ -925,6 +937,39 @@ class Host(QObject):
         turned_on = self.accessibility.want(on) if self.accessibility is not None else False
         if on: print(f'{time.strftime("%H:%M:%S")} app rules: {linux_sites_line(turned_on)}', flush=True)
 
+    def install_gnome(self):
+        """Install and turn on the bundled GNOME extension (gnome.install), as the person: (ok, line)."""
+        from . import gnome
+        from .foreground import source
+        src = source()
+        ok, message = gnome.install(focus=src if isinstance(src, gnome.GnomeFocus) else None)
+        log(f'app rules: {message}')
+        return ok, message
+
+    def turn_on_gnome(self):
+        """The menu's Turn on App Layers for GNOME: off this thread, then says how it went."""
+        threading.Thread(target=lambda: self.gnome_done.emit(*self.install_gnome()), daemon=True).start()
+
+    def gnome_result(self, ok, message):
+        from PySide6.QtWidgets import QMessageBox
+        box = QMessageBox(QMessageBox.Information if ok else QMessageBox.Warning, 'Keybard Overlay', message)
+        box.setAttribute(Qt.WA_DeleteOnClose); box.show()
+        self.gnome_box = box
+
+    def check_gnome(self):
+        """At start on GNOME on Wayland: bring an older copy of the extension up to the bundled one, and
+        say in the log when App Layers can't see the window in front."""
+        from . import gnome
+        from .foreground import source
+        try:
+            updated = gnome.update_installed()
+            if updated: log(f'app rules: {updated}')
+            time.sleep(1.0)  # the extension's first FocusChanged
+            src = source()
+            state = gnome.status(src if isinstance(src, gnome.GnomeFocus) else None)
+            if state != 'active': log(f'app rules: {gnome.LINES[state]}')
+        except Exception as e: log(f'app rules: GNOME extension check failed: {e!r}')  # noqa: BLE001
+
     def poll_foreground(self):
         # A board with App Layers off applies no rule: nothing is read or sent for it.
         workers = [b.worker for b in self.boards.values()
@@ -1242,11 +1287,18 @@ def main():
                         'or program it stands for (never an address or a window title)')
     parser.add_argument('--probe-sites', action='store_true', help='Linux: check that website rules can read the browser address '
                         '(prints only the host name), then exit')
+    parser.add_argument('--install-gnome-extension', action='store_true', help="GNOME on Wayland: install and turn on Keybard Overlay's "
+                        'GNOME extension, which tells it which window is in front for App Layers, then exit')
     parser.add_argument('--diagnose', action='store_true', help='print a report of the system, display session, Qt and the boards it can see, then exit')
     args = parser.parse_args()
     if args.probe_sites:
         from .atspi import probe
         raise SystemExit(probe())
+    if args.install_gnome_extension:
+        from .gnome import install
+        ok, message = install()
+        print(message)
+        raise SystemExit(0 if ok else 1)
     if args.diagnose:
         from .diagnose import report
         print(report(), end='')

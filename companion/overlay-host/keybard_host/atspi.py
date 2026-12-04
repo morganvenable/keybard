@@ -394,7 +394,7 @@ def probe(wait=5.0, reads=3, out=print, sleep=time.sleep, reader=None, access=No
     from . import foreground
     from .address_bar import is_browser
     src = foreground.source()
-    state, reason = status(not isinstance(src, foreground._Nothing))
+    state, reason = foreground.sites_status(src, status)
     out(f'AT-SPI: {state}' + (f' ({reason})' if reason else ''))
     if state != 'ready': return 1
     access = access or Accessibility()
