@@ -1,0 +1,2 @@
+# The GNOME Shell extension ships as-is inside a zip; keep its files LF on every OS.
+companion/overlay-host/keybard_host/assets/gnome-shell/** text eol=lf
