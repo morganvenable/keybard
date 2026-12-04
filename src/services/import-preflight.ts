@@ -124,6 +124,11 @@ export function prepareImport(file: KeyboardInfo, current?: KeyboardInfo): Impor
     for (const { index, term } of vial?.inert_tapdances ?? []) {
         warnings.push(`Tap dance ${index} had a ${term} ms term in Vial and no Tap or Hold key, so it did nothing there. It is kept with a ${usableTapdanceTerm(term)} ms term, so its Double tap and Tap-hold keys will start working. Clear it after importing if you don't want that.`);
     }
+    const turnedOff = file.leader_entries_turned_off ?? [];
+    if (turnedOff.length) {
+        const which = turnedOff.length === 1 ? `Leader entry ${turnedOff[0]} has` : `Leader entries ${turnedOff.join(', ')} have`;
+        warnings.push(`${which} an output but no sequence. The firmware that saved this layout ignored ${turnedOff.length === 1 ? 'it' : 'them'}, so ${turnedOff.length === 1 ? 'it stays' : 'they stay'} off. To make Leader type a character when nothing matches, set the fallback in Leaders.`);
+    }
     if (vial?.svalboard) warnings.push('Vial layout files do not include pointing and hardware settings (DPI, scrolling, automouse, layer colors). Set them again after importing.');
     next.keymap = current.keymap?.map((layer, index) => file.keymap?.[index] ? [...file.keymap[index]] : [...layer]);
     for (const [field, count] of [['macros','macro_count'], ['combos','combo_count'], ['tapdances','tapdance_count'], ['key_overrides','key_override_count'], ['alt_repeat_keys','alt_repeat_key_count'], ['leaders','leader_count']] as const) {

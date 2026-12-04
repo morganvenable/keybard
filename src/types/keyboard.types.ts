@@ -62,6 +62,10 @@ export interface KeyboardInfo {
     storage_write_failed?: boolean;          // board couldn't save a change since it started: changes will be lost on restart
     keycode_version_reported?: boolean;      // Connected boards: whether GET_INFO reported the numbering (vLaunch on)
     raw_keycode_count?: number;              // Loaded files: keycodes stored as numbers rather than names
+    /** Loaded .svil files: the file says its enabled empty-sequence Leader entry is a fallback (written from Sval Leader firmware). */
+    leader_fallback_file?: boolean;
+    /** Loaded .svil files without that: enabled Leader entries with an output and no sequence, turned off (older firmware ignored them). */
+    leader_entries_turned_off?: number[];
     vial_import?: {                          // Loaded .vil files
         svalboard: boolean;                  // written by Svalboard's Vial firmware
         unassigned_custom_keycodes: number;  // USERnn positions Vial left unassigned (now KC_NO)

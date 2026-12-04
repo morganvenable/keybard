@@ -44,6 +44,29 @@ const isEnabled = (entry: LeaderEntry) => (entry.options & LeaderOptions.ENABLED
 const isFallbackShaped = (entry: LeaderEntry | undefined): entry is LeaderEntry =>
     !!entry && isEnabled(entry) && !leaderHasSequence(entry) && !isEmptyKey(entry.output);
 
+/**
+ * The .svil key that says the file's enabled empty-sequence Leader entry is a
+ * fallback. Keybard writes it when the layout comes from Sval Leader firmware.
+ * A file without it came from older firmware, which skipped such entries
+ * (Keybard once turned an entry on as soon as it had an output), so on import
+ * they stay off: a layout never gains a fallback it didn't have.
+ */
+export const SVIL_LEADER_FALLBACK_KEY = "leader_fallback";
+
+/**
+ * Turns off every enabled entry with an output and no sequence. Returns the
+ * edited entries and the indices turned off. For layouts from older firmware.
+ */
+export function turnOffEmptyLeaders<T extends LeaderEntry>(leaders: readonly T[]): { leaders: T[]; turnedOff: number[] } {
+    const turnedOff: number[] = [];
+    const next = leaders.map((e, i) => {
+        if (!isFallbackShaped(e)) return e;
+        turnedOff.push(i);
+        return { ...e, options: e.options & ~LeaderOptions.ENABLED };
+    });
+    return { leaders: next, turnedOff };
+}
+
 /** The index of the board's fallback entry, or -1 (none, or firmware without the feature). */
 export function leaderFallbackIndex(kb: Pick<KeyboardInfo, "leaders" | "feature_flags5"> | null | undefined): number {
     if (!kb || !hasLeaderFallback(kb.feature_flags5)) return -1;
