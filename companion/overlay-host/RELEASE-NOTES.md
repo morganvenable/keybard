@@ -4,10 +4,6 @@ Keybard Overlay shows your Svalboard layout as a transparent overlay on your des
 
 This release is a portable ZIP for 64-bit Windows 10 and 11, not a signed installer, and a test build for Linux.
 
-## Coming next
-
-- **App Layers on GNOME (Linux, Wayland), test feature:** Keybard Overlay brings a small GNOME extension that tells it which app is in front. Turn it on once from the overlay's menu or Keybard's App Layers panel, then log out and back in.
-
 ## New in x4.6.10
 
 Goes with Svalboard firmware x4.6.10, and bundles the Keybard that next.keybard.svalboard.com now runs:
