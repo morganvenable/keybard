@@ -411,6 +411,14 @@ class ProtocolTests(unittest.TestCase):
 
 # ---------------------------------------------------------------- the Host's choice
 
+try:
+    import PySide6  # noqa: F401  (the Host module imports Qt)
+    HAVE_QT = True
+except ImportError:
+    HAVE_QT = False
+
+
+@unittest.skipUnless(HAVE_QT, 'Requires Qt: the Host module imports PySide6')
 class HostChoiceTests(unittest.TestCase):
     """Host.poll_foreground with fake workers, window and address bar."""
 

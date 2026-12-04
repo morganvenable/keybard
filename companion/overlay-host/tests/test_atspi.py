@@ -354,6 +354,14 @@ class LinuxWindowTests(unittest.TestCase):
         self.assertEqual(state[0], 'off'); self.assertEqual(seen, [False])
 
 
+try:
+    import PySide6  # noqa: F401  (the Host module imports Qt)
+    HAVE_QT = True
+except ImportError:
+    HAVE_QT = False
+
+
+@unittest.skipUnless(HAVE_QT, 'Requires Qt: the Host module imports PySide6')
 class LinuxLogTests(unittest.TestCase):
     def test_the_log_says_why_no_address_was_read(self):
         from keybard_host import __main__ as host_main
