@@ -353,7 +353,7 @@ const BindingEditorContainer: FC<Props> = ({ shouldClose, inline = false, compac
                         row={-1}
                         col={-1}
                         keycode={keycode}
-                        label={itemToEdit.toString()}
+                        label={editingFallback ? "" : itemToEdit.toString()}
                         keyContents={keyContents}
                         layerColor="sidebar"
                         variant={inline ? "small" : "default"}

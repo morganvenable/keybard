@@ -300,7 +300,6 @@ const LeaderEditor: FC<Props> = ({ bar = false, barEnd }) => {
             <div className={cn("flex items-center gap-4", isHorizontal ? "px-4 py-2" : "py-6 pl-10 pr-4")} data-leader-fallback-editor="">
                 {slot}
                 <div className="flex flex-col gap-1 min-w-0">
-                    <span className="text-sm font-semibold text-kb-ink">Fallback character</span>
                     {hintNode}
                 </div>
             </div>
