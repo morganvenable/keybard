@@ -21,6 +21,21 @@ export const SVIL_FLAG5_LEADER_FALLBACK = 0x04;
 export const hasLeaderFallback = (featureFlags5: number | undefined | null): boolean =>
     ((featureFlags5 ?? 0) & SVIL_FLAG5_LEADER_FALLBACK) !== 0;
 
+/**
+ * The Leader timeout a board uses in place of a stored 0. Sval Leader firmware
+ * (svalboard/qmk #109, which every board reporting the fallback flag runs) uses
+ * its 1000 ms default; older firmware uses 300 ms (ZERO_REPLACED_SETTINGS).
+ */
+export const SVAL_LEADER_TIMEOUT_DEFAULT = 1000;
+export function leaderTimeoutForZero(featureFlags5: number | undefined | null, olderDefault: number): number {
+    return hasLeaderFallback(featureFlags5) ? SVAL_LEADER_TIMEOUT_DEFAULT : olderDefault;
+}
+
+/** The Leader timeout shown for a stored value: a 0 shows as what the board uses in its place. */
+export function effectiveLeaderTimeout(stored: number | undefined, featureFlags5: number | undefined | null, olderDefault: number): number {
+    return stored === undefined || stored === 0 ? leaderTimeoutForZero(featureFlags5, olderDefault) : stored;
+}
+
 /** The board's definition names SV_LEAD_FALLBACK, so it can be placed. */
 export const boardHasLeadFallbackKey = (kb: Pick<KeyboardInfo, "custom_keycodes"> | null | undefined): boolean =>
     kb?.custom_keycodes?.[LEAD_FALLBACK_POSITION]?.name === LEAD_FALLBACK;

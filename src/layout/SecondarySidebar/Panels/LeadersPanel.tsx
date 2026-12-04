@@ -8,7 +8,7 @@ import SidebarItemRow from "@/layout/SecondarySidebar/components/SidebarItemRow"
 import { Input } from "@/components/ui/input";
 import { useKeyBinding } from "@/contexts/KeyBindingContext";
 import { qmkService } from "@/services/qmk.service";
-import { LEADER_PER_KEY_QSID, LEADER_TIMEOUT_QSID, ZERO_REPLACED_SETTINGS, effectiveSetting, parseSettingInput } from "@/constants/qmk-settings";
+import { LEADER_PER_KEY_QSID, LEADER_TIMEOUT_QSID, ZERO_REPLACED_SETTINGS, parseSettingInput } from "@/constants/qmk-settings";
 import { useKeyboard } from "@/contexts/KeyboardContext";
 import { useLayer } from "@/contexts/LayerContext";
 import { useLayoutSettings } from "@/contexts/LayoutSettingsContext";
@@ -22,7 +22,7 @@ import { cn } from "@/lib/utils";
 import DescriptionBlock from "@/layout/SecondarySidebar/components/DescriptionBlock";
 import EditorKey from "@/layout/SecondarySidebar/components/BindingEditor/EditorKey";
 import {
-    FALLBACK_PROMPT, LEAD_FALLBACK, LEADER_FALLBACK_REFUSED_EVENT, announceFallbackRefusal, boardHasLeadFallbackKey, fallbackRefusal, hasLeaderFallback,
+    FALLBACK_PROMPT, LEAD_FALLBACK, effectiveLeaderTimeout, LEADER_FALLBACK_REFUSED_EVENT, announceFallbackRefusal, boardHasLeadFallbackKey, fallbackRefusal, hasLeaderFallback,
     leaderFallbackIndex, leaderFallbackKeycode, leaderHasSequence, setLeaderFallback,
 } from "@/constants/leader-fallback";
 
@@ -50,9 +50,10 @@ const LeadersPanel: React.FC = () => {
     const isTimeoutSupported = keyboard?.settings?.[LEADER_TIMEOUT_QSID] !== undefined;
     const isPerKeySupported = keyboard?.settings?.[LEADER_PER_KEY_QSID] !== undefined;
     const storedTimeout = keyboard?.settings?.[LEADER_TIMEOUT_QSID];
-    // A stored 0 (older firmware's reset) shows as the 300 ms that x4.3.3 firmware
-    // puts in its place; saving the field writes it.
-    const leaderTimeout = effectiveSetting(LEADER_TIMEOUT_QSID, storedTimeout) ?? ZERO_REPLACED_SETTINGS[LEADER_TIMEOUT_QSID];
+    // A stored 0 (older firmware's reset) shows as what the board uses in its
+    // place: 1000 ms on Sval Leader firmware, 300 ms from x4.3.3 before it.
+    // Saving the field writes it.
+    const leaderTimeout = effectiveLeaderTimeout(storedTimeout, keyboard?.feature_flags5, ZERO_REPLACED_SETTINGS[LEADER_TIMEOUT_QSID]);
     const perKeyTiming = (keyboard?.settings?.[LEADER_PER_KEY_QSID] ?? 0) !== 0;
 
     // Sync local input state when keyboard state changes externally

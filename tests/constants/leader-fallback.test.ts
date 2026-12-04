@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeAll } from 'vitest';
 import {
-    COMBO_LEADER_REFUSAL, FALLBACK_LEADER_REFUSAL, FALLBACK_MODIFIER_REFUSAL, FALLBACK_NOT_CHARACTER, fallbackRefusal, LEAD_FALLBACK, SVIL_FLAG5_LEADER_FALLBACK, boardHasLeadFallbackKey, comboInputRefusal,
+    COMBO_LEADER_REFUSAL, effectiveLeaderTimeout, FALLBACK_LEADER_REFUSAL, FALLBACK_MODIFIER_REFUSAL, FALLBACK_NOT_CHARACTER, fallbackRefusal, LEAD_FALLBACK, SVIL_FLAG5_LEADER_FALLBACK, boardHasLeadFallbackKey, comboInputRefusal,
     fallbackLegend, hasLeaderFallback, isLeaderKeycode, leaderFallbackIndex, leaderFallbackKeycode, setLeaderFallback,
 } from '../../src/constants/leader-fallback';
 import { keyService } from '../../src/services/key.service';
@@ -125,5 +125,20 @@ describe('fallbackRefusal', () => {
     });
     it('refuses Leader keys', () => {
         expect(fallbackRefusal('QK_LEADER')).toBe(FALLBACK_LEADER_REFUSAL);
+    });
+});
+
+describe('Leader timeout shown for a stored 0', () => {
+    it('is 1000 ms on Sval Leader firmware (the fallback flag)', () => {
+        expect(effectiveLeaderTimeout(0, SVIL_FLAG5_LEADER_FALLBACK, 300)).toBe(1000);
+        expect(effectiveLeaderTimeout(undefined, SVIL_FLAG5_LEADER_FALLBACK | 0x03, 300)).toBe(1000);
+    });
+    it('stays 300 ms on older firmware', () => {
+        expect(effectiveLeaderTimeout(0, 0x03, 300)).toBe(300);
+        expect(effectiveLeaderTimeout(0, undefined, 300)).toBe(300);
+    });
+    it('shows a stored value as it is on both', () => {
+        expect(effectiveLeaderTimeout(750, SVIL_FLAG5_LEADER_FALLBACK, 300)).toBe(750);
+        expect(effectiveLeaderTimeout(750, 0, 300)).toBe(750);
     });
 });
