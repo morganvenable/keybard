@@ -272,6 +272,7 @@ const AppSidebar = () => {
         pickerMode,
         setPickerMode,
         handleCloseEditor,
+        initialEditorSlot,
     } = usePanels();
     // While a binding editor is open, the rail's picker categories switch the
     // picker and nothing on the rail leaves the editor.
@@ -418,7 +419,7 @@ const AppSidebar = () => {
     }, [railModal, activePanel]);
     const modalActiveIndex = modalItems.findIndex(item => item.url === shownPickerMode);
     const modalIndicatorY = useMarkedY(modalMenuRef, `${modalActiveIndex}|${modalItems.length}|${railModal}`);
-    const editorKind = bindingEditorKind(activePanel, itemToEdit);
+    const editorKind = bindingEditorKind(activePanel, itemToEdit, initialEditorSlot);
     const exitLabel = modalRailExitLabel(editorKind);
 
     const sidebarClasses = cn(

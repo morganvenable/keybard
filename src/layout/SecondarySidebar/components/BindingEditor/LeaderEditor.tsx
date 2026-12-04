@@ -1,4 +1,4 @@
-import { FC, ReactNode, useEffect } from "react";
+import { FC, ReactNode, useEffect, useState } from "react";
 import { startNewLeader } from "@/utils/combo-edit";
 import { ArrowRight, ArrowRightFromLine } from "lucide-react";
 
@@ -10,6 +10,9 @@ import { DragItem } from "@/contexts/DragContext";
 import { cn } from "@/lib/utils";
 import { useBindingChanges } from "@/hooks/useBindingChanges";
 import EditorKey from "./EditorKey";
+import {
+    FALLBACK_PROMPT, LEADER_FALLBACK_REFUSED_EVENT, announceFallbackRefusal, fallbackRefusal, leaderFallbackKeycode, setLeaderFallback,
+} from "@/constants/leader-fallback";
 import { BAR_KEY_PX, BAR_KEY_SIZE, BAR_KEY_VARIANT, BarEnd, BarRow, BarSep, BarSlot } from "./EditorBar";
 
 interface Props {
@@ -22,7 +25,20 @@ const LeaderEditor: FC<Props> = ({ bar = false, barEnd }) => {
     const { keyboard, setKeyboard } = useKeyboard();
     const persistBinding = useBindingChanges();
     const { itemToEdit, setPanelToGoBack, setAlternativeHeader, initialEditorSlot } = usePanels();
-    const { selectLeaderKey, selectedTarget } = useKeyBinding();
+    const { selectLeaderKey, selectLeaderFallback, selectedTarget, clearSelection } = useKeyBinding();
+    // Opened from the Leaders panel's Fallback character slot: one slot, the board's fallback.
+    const fallbackMode = initialEditorSlot?.type === "fallback";
+    const fallbackWaiting = fallbackMode && selectedTarget?.type === "leaderFallback";
+    const [fallbackRefused, setFallbackRefused] = useState<string | null>(null);
+    useEffect(() => {
+        if (!fallbackMode) return;
+        const onRefused = (e: Event) => setFallbackRefused((e as CustomEvent<{ reason: string }>).detail?.reason ?? null);
+        window.addEventListener(LEADER_FALLBACK_REFUSED_EVENT, onRefused);
+        return () => window.removeEventListener(LEADER_FALLBACK_REFUSED_EVENT, onRefused);
+    }, [fallbackMode]);
+    useEffect(() => {
+        if (!fallbackWaiting) setFallbackRefused(null);
+    }, [fallbackWaiting]);
     const { layoutMode } = useLayoutSettings();
 
     const isHorizontal = layoutMode === "bottombar";
@@ -39,7 +55,9 @@ const LeaderEditor: FC<Props> = ({ bar = false, barEnd }) => {
         const entry = keyboard.leaders[itemToEdit];
         if (!entry) return;
 
-        if (initialEditorSlot) {
+        if (initialEditorSlot?.type === "fallback") {
+            selectLeaderFallback();
+        } else if (initialEditorSlot) {
             if (initialEditorSlot.type === "sequence") {
                 selectLeaderKey(leaderIndex, "sequence", initialEditorSlot.index ?? 0);
             } else {
@@ -50,7 +68,7 @@ const LeaderEditor: FC<Props> = ({ bar = false, barEnd }) => {
         }
         setPanelToGoBack("leaders");
         setAlternativeHeader(true);
-    }, [leaderIndex, selectLeaderKey, setPanelToGoBack, setAlternativeHeader, initialEditorSlot]);
+    }, [leaderIndex, selectLeaderKey, selectLeaderFallback, setPanelToGoBack, setAlternativeHeader, initialEditorSlot]);
 
     const isSlotSelected = (slot: "sequence" | "output", seqIndex?: number) => {
         return (
@@ -87,6 +105,7 @@ const LeaderEditor: FC<Props> = ({ bar = false, barEnd }) => {
 
             setValue(sourceSlot, targetVal);
             setValue(targetSlot, sourceVal);
+            startNewLeader(keyboard.leaders?.[leaderIndex], entry);
 
             setKeyboard(updatedKeyboard);
             await persistBinding(updatedKeyboard, "leader", leaderIndex);
@@ -126,6 +145,8 @@ const LeaderEditor: FC<Props> = ({ bar = false, barEnd }) => {
         } else if (slot === "output") {
             updatedKeyboard.leaders![leaderIndex].output = "KC_NO";
         }
+        // A leader whose sequence is now empty turns off (an enabled empty entry is the fallback).
+        startNewLeader(keyboard.leaders?.[leaderIndex], updatedKeyboard.leaders![leaderIndex]);
 
         setKeyboard(updatedKeyboard);
 
@@ -219,6 +240,71 @@ const LeaderEditor: FC<Props> = ({ bar = false, barEnd }) => {
     };
 
     if (!leaderEntry) return <div className="p-5">Leader entry not found</div>;
+
+    // The board's one fallback character: typed by Leader when no sequence matches.
+    if (fallbackMode) {
+        const fallbackKeycode = leaderFallbackKeycode(keyboard);
+        const writeFallback = async (keycode: string | null) => {
+            if (!keyboard?.leaders) return;
+            const refusal = keycode === null ? null : fallbackRefusal(keycode);
+            if (refusal) {
+                announceFallbackRefusal(refusal);
+                return;
+            }
+            const result = setLeaderFallback(keyboard.leaders, keycode);
+            if (!result) return;
+            const updated = { ...keyboard, leaders: result.leaders };
+            setKeyboard(updated);
+            for (const i of result.changed) await persistBinding(updated, "leader", i);
+        };
+        const size = bar ? BAR_KEY_SIZE : isHorizontal ? "w-[45px] h-[45px]" : "w-[50px] h-[50px]";
+        const slot = (
+            <EditorKey
+                trashCorner={bar}
+                unitSize={bar ? BAR_KEY_PX : undefined}
+                keycode={fallbackKeycode ?? "KC_NO"}
+                selected={fallbackWaiting}
+                onClick={() => (fallbackWaiting ? clearSelection() : selectLeaderFallback())}
+                onClear={fallbackKeycode ? () => { void writeFallback(null); } : undefined}
+                onDrop={(item) => { void writeFallback(item.keycode); }}
+                size={size}
+                variant={keyVariant}
+                wrapperClassName={`relative ${size} group/leader-fallback`}
+                editorType="leaderFallback"
+                editorId={0}
+                editorSlot={0}
+            />
+        );
+        const hint = fallbackRefused ?? (fallbackWaiting ? FALLBACK_PROMPT : fallbackKeycode ? "Typed when no sequence matches" : "None set");
+        const hintNode = (
+            <span
+                className={cn("text-xs text-muted-foreground", fallbackWaiting && !fallbackRefused && "font-semibold text-kb-ink", fallbackRefused && "text-destructive")}
+                role="status"
+                aria-live="polite"
+                data-leader-fallback-hint={fallbackRefused ? "refused" : fallbackWaiting ? "waiting" : fallbackKeycode ? "set" : "unset"}
+            >
+                {hint}
+                {fallbackWaiting && !fallbackRefused && <span className="font-normal text-muted-foreground"> or pick one · Esc cancels</span>}
+            </span>
+        );
+        if (bar) {
+            return (
+                <BarRow label="Fallback character">
+                    <BarSlot label="Fallback">{slot}</BarSlot>
+                    <div className="flex items-center pl-2 min-w-0" data-leader-fallback-editor="">{hintNode}</div>
+                    <BarEnd>{null}</BarEnd>
+                </BarRow>
+            );
+        }
+        return (
+            <div className={cn("flex items-center gap-4", isHorizontal ? "px-4 py-2" : "py-6 pl-10 pr-4")} data-leader-fallback-editor="">
+                {slot}
+                <div className="flex flex-col gap-1 min-w-0">
+                    {hintNode}
+                </div>
+            </div>
+        );
+    }
 
     // Count how many sequence keys are filled
     const filledKeys = leaderEntry.sequence?.filter(k => k && k !== "KC_NO").length || 0;

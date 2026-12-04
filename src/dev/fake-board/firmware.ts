@@ -73,6 +73,8 @@ export const FLAG4_AUTOMOUSE_LAYERS = 0x80;
 export const FLAG5_APP_RULES = 0x01;
 // flags5 bit 1: the status report (Sval 0x3F).
 export const FLAG5_STATUS_REPORT = 0x02;
+// flags5 bit 2: Sval Leader, with the fallback in a Leader entry whose sequence is empty.
+export const FLAG5_LEADER_FALLBACK = 0x04;
 
 /** What a half's pointing slot holds (the 0x2C reply's detected module). */
 export type FakeModule = "pmw3389" | "azoteq" | "trackpoint" | "none";
@@ -172,6 +174,8 @@ export interface FakeFirmwareOptions {
     autoMouseLayers?: boolean;
     /** Firmware with app rules (0x40, 0x41, GET_INFO byte 22 bit 0). Default true. */
     appRules?: boolean;
+    /** Sval Leader firmware, with its fallback entry (GET_INFO byte 22 bit 2). Default true. */
+    leaderFallback?: boolean;
     /** The app rules record format the firmware runs: 2 (default), or 1 (the first app rules firmware: 24-byte rules, read as they are). */
     appRulesFormat?: 1 | 2;
     /** A PMW3389 trackball on the left half and the touchpad on the right (with touchpad). Default false. */
@@ -274,6 +278,7 @@ export class FakeSvalFirmware {
     readonly scrollSpeed: boolean;
     readonly autoMouseLayers: boolean;
     readonly appRules: boolean;
+    readonly leaderFallback: boolean;
     readonly appRulesFormat: 1 | 2;
     /** App rules: the edit copy BEGIN fills and WRITE changes; COMMIT puts it in use. */
     private appRulesStaging = new Uint8Array(APP_RULES_RECORD_BYTES);
@@ -380,6 +385,7 @@ export class FakeSvalFirmware {
         this.scrollSpeed = options.scrollSpeed ?? true;
         this.autoMouseLayers = options.autoMouseLayers ?? true;
         this.appRules = options.appRules ?? true;
+        this.leaderFallback = options.leaderFallback ?? true;
         this.appRulesFormat = options.appRulesFormat ?? 2;
         const padBoard = options.touchpad ?? false;
         this.modules = options.modules
@@ -1201,7 +1207,7 @@ export class FakeSvalFirmware {
                     | (this.debugConsole ? FLAG4_DEBUG_CONSOLE : 0) | FLAG4_POINTING_SENSOR | (this.scrollSpeed ? FLAG4_SCROLL_SPEED : 0)
                     | (this.modules.left === "trackpoint" || this.modules.right === "trackpoint" ? FLAG4_TRACKPOINT_SPEED : 0)
                     | (this.autoMouseLayers ? FLAG4_AUTOMOUSE_LAYERS : 0);
-                if (length > 22) data[22] = (this.appRules ? FLAG5_APP_RULES : 0) | (this.statusReport ? FLAG5_STATUS_REPORT : 0);
+                if (length > 22) data[22] = (this.appRules ? FLAG5_APP_RULES : 0) | (this.statusReport ? FLAG5_STATUS_REPORT : 0) | (this.leaderFallback ? FLAG5_LEADER_FALLBACK : 0);
                 break;
             }
             case 0x2a: // STORAGE_RESET_CLEAR

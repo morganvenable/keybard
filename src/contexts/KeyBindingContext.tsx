@@ -9,6 +9,7 @@ import { isEditorInput } from "@/utils/editor-input";
 import { keyboardService } from "@/services/keyboard.service";
 import { prepareOverrideForEdit } from "@/utils/key-override";
 import { startNewAltRepeat, startNewCombo, startNewLeader } from "@/utils/combo-edit";
+import { announceComboInputRefusal, announceFallbackRefusal, comboInputRefusal, fallbackRefusal, FALLBACK_MODIFIER_REFUSAL, FALLBACK_NOT_CHARACTER, setLeaderFallback } from "@/constants/leader-fallback";
 import { KEYBOARD_EVENT_MAP } from "@/utils/keyboard-mapper";
 import { getOrderedKeyPositions, SerialMode } from "@/utils/serial-assignment";
 import { DEFAULT_TAPDANCE_TERM_MS, startTapdance } from "@/utils/tapdance-term";
@@ -16,7 +17,7 @@ import { useKeyboard } from "./KeyboardContext";
 import { matrixTesterOpen } from "@/lib/matrix-tester-lock";
 
 interface BindingTarget {
-    type: "keyboard" | "combo" | "tapdance" | "macro" | "override" | "altrepeat" | "leaders";
+    type: "keyboard" | "combo" | "tapdance" | "macro" | "override" | "altrepeat" | "leaders" | "leaderFallback";
     layer?: number;
     row?: number;
     col?: number;
@@ -51,6 +52,8 @@ interface KeyBindingContextType {
     selectOverrideKey: (overrideId: number, slot: "trigger" | "replacement") => void;
     selectAltRepeatKey: (altRepeatId: number, slot: "keycode" | "alt_keycode") => void;
     selectLeaderKey: (leaderId: number, slot: "sequence" | "output", seqIndex?: number) => void;
+    /** The board's one Leader fallback (Leaders panel): the next key picked becomes it. */
+    selectLeaderFallback: () => void;
     assignKeycode: (keycode: number | string) => void;
     assignKeycodeTo: (target: BindingTarget, keycode: number | string, options?: { skipAdvance?: boolean }) => void;
     swapKeys: (target1: BindingTarget, target2: BindingTarget) => void;
@@ -159,6 +162,11 @@ export const KeyBindingProvider: React.FC<{ children: React.ReactNode }> = ({ ch
             leaderSlot: slot,
             leaderSeqIndex: seqIndex,
         });
+        setIsBinding(true);
+    }, []);
+
+    const selectLeaderFallback = useCallback(() => {
+        setSelectedTarget({ type: "leaderFallback" });
         setIsBinding(true);
     }, []);
 
@@ -299,6 +307,13 @@ export const KeyBindingProvider: React.FC<{ children: React.ReactNode }> = ({ ch
                     if (!combo) break;
 
                     const keycodeName = typeof keycode === "string" ? keycode : `KC_${keycode}`;
+
+                    // Leader keys can't be combo inputs; a combo may still output Leader.
+                    const refusal = comboSlot < 4 ? comboInputRefusal(keycodeValue) : null;
+                    if (refusal) {
+                        announceComboInputRefusal(refusal);
+                        return;
+                    }
 
                     let previousValue: string;
 
@@ -579,6 +594,33 @@ export const KeyBindingProvider: React.FC<{ children: React.ReactNode }> = ({ ch
 
                     break;
                 }
+
+                case "leaderFallback": {
+                    // The board's one fallback: an empty-sequence Leader entry (src/constants/leader-fallback.ts).
+                    const keycodeName = typeof keycode === "string" ? keycode : keyService.stringify(keycode);
+                    // A character key, alone or with Shift; KC_NO (the blank key) clears it.
+                    const refusal = keycodeValue === 0 ? null : fallbackRefusal(keycodeValue);
+                    if (refusal) {
+                        announceFallbackRefusal(refusal);
+                        return;
+                    }
+                    const result = setLeaderFallback(updatedKeyboard.leaders ?? [], keycodeValue === 0 ? null : keycodeName);
+                    if (!result) return;
+                    updatedKeyboard.leaders = result.leaders;
+                    for (const ldrId of result.changed) {
+                        queue(
+                            `leader_${ldrId}_fallback`,
+                            async () => {
+                                await keyboardService.updateLeader(updatedKeyboard, ldrId);
+                                await keyboardService.saveSvil();
+                            },
+                            { type: "leaders" as any, writeKey: `leader:${ldrId}`, leaderId: ldrId, leaderSlot: "output", keycode: keycodeValue } as any
+                        );
+                    }
+                    setKeyboard(updatedKeyboard);
+                    if (target === selectedTargetRef.current) clearSelection();
+                    return;
+                }
             }
             setKeyboard(updatedKeyboard);
 
@@ -738,8 +780,35 @@ export const KeyBindingProvider: React.FC<{ children: React.ReactNode }> = ({ ch
             if (matrixTesterOpen()) return;
             const typingBindsKey = getSetting("typing-binds-key");
 
-            if (!typingBindsKey || !selectedTargetRef.current || event.defaultPrevented || event.repeat) return;
+            if (!selectedTargetRef.current || event.defaultPrevented || event.repeat) return;
             if (isEditorInput(event.target)) return;
+
+            // The Leader fallback slot takes one typed character whatever the
+            // "Typing Binds a Key" setting: Shift is kept, Esc cancels.
+            if (selectedTargetRef.current.type === "leaderFallback") {
+                if (/^(Shift|Control|Alt|Meta)(Left|Right)$/.test(event.code)) return;
+                event.preventDefault();
+                event.stopPropagation();
+                if (event.code === "Escape") {
+                    clearSelection();
+                    return;
+                }
+                if (event.ctrlKey || event.altKey || event.metaKey) {
+                    announceFallbackRefusal(FALLBACK_MODIFIER_REFUSAL);
+                    return;
+                }
+                const kc = KEYBOARD_EVENT_MAP[event.code];
+                const mods = modifierStateRef.current;
+                const shift = event.shiftKey ? (mods.has("ShiftRight") && !mods.has("ShiftLeft") ? "RSFT" : "LSFT") : "";
+                if (!kc) {
+                    announceFallbackRefusal(FALLBACK_NOT_CHARACTER);
+                    return;
+                }
+                assignKeycode(shift ? `${shift}(${kc})` : kc);
+                return;
+            }
+
+            if (!typingBindsKey) return;
 
             const qmkKeycode = KEYBOARD_EVENT_MAP[event.code];
 
@@ -817,7 +886,7 @@ export const KeyBindingProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         return () => {
             window.removeEventListener("keydown", handleKeyDown);
         };
-    }, [assignKeycode, getSetting]);
+    }, [assignKeycode, clearSelection, getSetting]);
 
     const value: KeyBindingContextType = {
         selectedTarget,
@@ -829,6 +898,7 @@ export const KeyBindingProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         selectOverrideKey,
         selectAltRepeatKey,
         selectLeaderKey,
+        selectLeaderFallback,
         assignKeycode,
         assignKeycodeTo,
         swapKeys,

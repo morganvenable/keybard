@@ -9,7 +9,7 @@ import { keyService } from "@/services/key.service";
 import type { CustomKeycode } from "@/types/keyboard.types";
 import {
     blankBoard, COLS, COMBO_SIZE, LABEL_SIZE, LABEL_TYPE_COMBO, LABEL_TYPE_LAYER, LABEL_TYPE_MACRO,
-    LABEL_TYPE_TAP_DANCE, LAYERS, ROWS, TAP_DANCE_SIZE, type FakeBoardState,
+    LABEL_TYPE_TAP_DANCE, LAYERS, LEADER_SIZE, ROWS, TABLE_ENTRIES, TAP_DANCE_SIZE, type FakeBoardState,
 } from "./board";
 import { DEFINITION, FRAGMENT_INSTANCE_COUNT } from "./definition";
 import { KEYCODES_VERSION } from "./firmware";
@@ -25,6 +25,7 @@ export const SEED_NAMES = {
 const COMBO_ENABLED = 0x8000;
 const TAP_DANCE_ENABLED = 0x8000;
 const KEY_OVERRIDE_ENABLED = 0x80;
+const LEADER_ENABLED = 0x8000;
 
 function put16(bytes: Uint8Array, offset: number, value: number) {
     bytes[offset] = value & 0xff;
@@ -116,6 +117,33 @@ export function seedAltRepeat(state: FakeBoardState) {
     put16(state.altRepeatKey, 2, kc("KC_S"));
     state.altRepeatKey[4] = 0;
     state.altRepeatKey[5] = 0;
+}
+
+/**
+ * Leader with a fallback: Leader in place of the comma on layer 0, the
+ * fallback (an enabled Leader entry with no sequence) on comma, two sequences,
+ * and the firmware's 1000 ms Leader timeout.
+ */
+export function seedLeader(state: FakeBoardState) {
+    const kc = keycodeParser();
+    const comma = kc("KC_COMMA"), lead = kc("QK_LEADER");
+    for (let o = 0; o < ROWS * COLS * 2; o += 2) {
+        if (((state.keymap[o] << 8) | state.keymap[o + 1]) === comma) {
+            state.keymap[o] = lead >> 8;
+            state.keymap[o + 1] = lead & 0xff;
+        }
+    }
+    const entry = (i: number, seq: string[], output: string, options: number) => {
+        const o = i * LEADER_SIZE;
+        state.leader.fill(0, o, o + LEADER_SIZE);
+        seq.forEach((k, j) => put16(state.leader, o + j * 2, kc(k)));
+        put16(state.leader, o + 10, kc(output));
+        put16(state.leader, o + 12, options);
+    };
+    entry(0, ["KC_E", "KC_M"], "M0", LEADER_ENABLED);
+    entry(1, ["KC_T", "KC_Y"], "KC_PSCR", LEADER_ENABLED);
+    entry(TABLE_ENTRIES - 1, [], "KC_COMMA", LEADER_ENABLED); // the last slot, as Keybard places it
+    put16(state.qmkSettings, 40, 1000); // leader_timeout: SVAL_DEFAULT_LEADER_TIMEOUT
 }
 
 /** QMK macro buffer bytes for one macro: text and single-key taps (SS_QMK_PREFIX, SS_TAP_CODE). */

@@ -13,6 +13,7 @@ import { importBalls, savedBalls } from "./pointing-look.service";
 import { NOT_LAYOUT_VALUES } from "../utils/touchpad-tuning";
 import { appLayersEnabledFromSvil, appRulesFromSvil, appRulesToSvil } from "./app-rules";
 import { ruleKey } from "../utils/app-rule-keys";
+import { hasLeaderFallback, SVIL_LEADER_FALLBACK_KEY, turnOffEmptyLeaders } from "@/constants/leader-fallback";
 
 // Default template for KBINFO if needed (simplified from SVALBOARD)
 const DEFAULT_KB_INFO: any = {
@@ -422,6 +423,12 @@ export class FileService {
             settings: kbinfo.settings || {},
         };
 
+        // Its enabled empty Leader entry is a fallback: the layout comes from Sval Leader
+        // firmware (or a file that did). Without this, an import turns such entries off.
+        if (hasLeaderFallback(kbinfo.feature_flags5) || kbinfo.leader_fallback_file) {
+            svil[SVIL_LEADER_FALLBACK_KEY] = true;
+        }
+
         // Only include oneshot if present
         if (oneshot) {
             svil.oneshot = oneshot;
@@ -798,6 +805,15 @@ export class FileService {
             output: typeof ldr.output === 'string' ? ldr.output : keyService.stringify(ldr.output || 0),
             options: ldr.options || 0,
         }));
+        // A file from older firmware: an enabled entry with an output and no sequence did
+        // nothing there, so it stays off rather than becoming Leader's fallback.
+        if (svil[SVIL_LEADER_FALLBACK_KEY] === true) {
+            kbinfo.leader_fallback_file = true;
+        } else {
+            const { leaders, turnedOff } = turnOffEmptyLeaders(kbinfo.leaders ?? []);
+            kbinfo.leaders = leaders;
+            if (turnedOff.length) kbinfo.leader_entries_turned_off = turnedOff;
+        }
 
         // Convert one-shot settings (Svil-specific)
         if (svil.oneshot) {

@@ -101,12 +101,12 @@ const BLOCKED_EVENTS = ["click", "dblclick", "pointerdown", "mousedown", "dragst
  * and closes the editor on Esc when no slot is selected.
  */
 export default function BindingSpotlight() {
-    const { activePanel, itemToEdit, handleCloseEditor } = usePanels();
+    const { activePanel, itemToEdit, handleCloseEditor, initialEditorSlot } = usePanels();
     const { selectedTarget, clearSelection } = useKeyBinding();
     const { getSetting } = useSettings();
     const typingBindsKey = getSetting("typing-binds-key") === true;
     const active = isBindingEditorOpen(activePanel, itemToEdit);
-    const kind = bindingEditorKind(activePanel, itemToEdit);
+    const kind = bindingEditorKind(activePanel, itemToEdit, initialEditorSlot);
     const reducedMotion = usePrefersReducedMotion();
     /** Where the callout sits: under the back arrow (arrow), or near the click when there is none. */
     const [hint, setHint] = React.useState<{ x: number; y: number; arrow: boolean; key: number } | null>(null);

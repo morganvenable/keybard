@@ -1,4 +1,5 @@
-import type { KeyboardInfo } from '../types/keyboard.types';
+import { LeaderOptions, type KeyboardInfo } from '../types/keyboard.types';
+import { hasLeaderFallback, leaderHasSequence } from '../constants/leader-fallback';
 import { customValueService } from './custom-value.service';
 import { MacroService } from './macro.service';
 import { LabelService, validateLabelText } from './label.service';
@@ -123,6 +124,11 @@ export function prepareImport(file: KeyboardInfo, current?: KeyboardInfo): Impor
     for (const { index, term } of vial?.inert_tapdances ?? []) {
         warnings.push(`Tap dance ${index} had a ${term} ms term in Vial and no Tap or Hold key, so it did nothing there. It is kept with a ${usableTapdanceTerm(term)} ms term, so its Double tap and Tap-hold keys will start working. Clear it after importing if you don't want that.`);
     }
+    const turnedOff = file.leader_entries_turned_off ?? [];
+    if (turnedOff.length) {
+        const which = turnedOff.length === 1 ? `Leader entry ${turnedOff[0]} has` : `Leader entries ${turnedOff.join(', ')} have`;
+        warnings.push(`${which} an output but no sequence. The firmware that saved this layout ignored ${turnedOff.length === 1 ? 'it' : 'them'}, so ${turnedOff.length === 1 ? 'it stays' : 'they stay'} off. To make Leader type a character when nothing matches, set the fallback in Leaders.`);
+    }
     if (vial?.svalboard) warnings.push('Vial layout files do not include pointing and hardware settings (DPI, scrolling, automouse, layer colors). Set them again after importing.');
     next.keymap = current.keymap?.map((layer, index) => file.keymap?.[index] ? [...file.keymap[index]] : [...layer]);
     for (const [field, count] of [['macros','macro_count'], ['combos','combo_count'], ['tapdances','tapdance_count'], ['key_overrides','key_override_count'], ['alt_repeat_keys','alt_repeat_key_count'], ['leaders','leader_count']] as const) {
@@ -130,6 +136,19 @@ export function prepareImport(file: KeyboardInfo, current?: KeyboardInfo): Impor
         if (!incoming) continue;
         if (incoming.length > (current[count] ?? 0)) errors.push(`The file has ${incoming.length} ${TABLE_NAMES[field]}; this keyboard holds ${current[count] ?? 0}.`);
         (next as any)[field] = Array.from({ length: Math.max(current[field]?.length ?? 0, incoming.length) }, (_, index) => incoming[index] ?? current[field]?.[index]);
+    }
+    // The Leader fallback (an enabled entry with no sequence): one per board, and
+    // only on firmware that has it; older firmware would make plain Leader type it.
+    if (next.leaders) {
+        const supported = hasLeaderFallback(current.feature_flags5);
+        let kept = false, dropped = false;
+        next.leaders = next.leaders.map((entry) => {
+            if (!entry || !(entry.options & LeaderOptions.ENABLED) || leaderHasSequence(entry) || !entry.output || entry.output === 'KC_NO') return entry;
+            if (supported && !kept) { kept = true; return entry; }
+            dropped = true;
+            return { ...entry, options: entry.options & ~LeaderOptions.ENABLED };
+        });
+        if (dropped && !supported) unavailable.push('Leader fallback');
     }
     if (file.macros?.some(macro => macro.actions.some(action => action[0] === 'text' && /[^\x20-\x7e]/.test(String(action[1]))))) {
         errors.push('Macro text contains non-ASCII or control characters. The backup preserves them, but this firmware cannot reliably type them. Edit those macros before importing.');

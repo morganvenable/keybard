@@ -55,14 +55,14 @@ interface AlternativeHeaderProps {
 }
 
 const AlternativeHeader = ({ onBack, menus, holdEditorTitle = false, showBack = true }: AlternativeHeaderProps) => {
-    const { activePanel, handleCloseEditor, itemToEdit } = usePanels();
+    const { activePanel, handleCloseEditor, itemToEdit, initialEditorSlot } = usePanels();
     const { keyboard } = useKeyboard();
     const editing = isBindingEditorOpen(activePanel, itemToEdit);
     // The item's custom name, if it has one; the header itself stays numbers-only.
     const subtitle = editing ? bindingEditorSubtitle(activePanel, itemToEdit, keyboard?.cosmetic) : null;
 
     const current = {
-        title: editing ? bindingEditorHeading(activePanel, itemToEdit) : `Add Keys to ${getPanelTitle(activePanel, menus)}`,
+        title: editing ? bindingEditorHeading(activePanel, itemToEdit, initialEditorSlot) : `Add Keys to ${getPanelTitle(activePanel, menus)}`,
         subtitle,
         // A combo's title is its name, renamed in place (ComboEditorTitle).
         combo: editing && activePanel === "combos" ? itemToEdit : null,
@@ -164,7 +164,7 @@ interface SecondarySidebarProps {
 }
 const SecondarySidebar = ({ bottom = false, leftOffset, height = 230, comboPlacement, canvasRef, getKeyboardElement, onComboReserveChange, pickerShape = "rect" }: SecondarySidebarProps) => {
     const primarySidebar = useSidebar("primary-nav", { defaultOpen: false });
-    const { activePanel, handleCloseDetails, state, alternativeHeader, itemToEdit, setItemToEdit, pickerMode: chosenPickerMode = "keyboard", setPickerMode } = usePanels();
+    const { activePanel, handleCloseDetails, state, alternativeHeader, itemToEdit, setItemToEdit, pickerMode: chosenPickerMode = "keyboard", setPickerMode, initialEditorSlot } = usePanels();
     const { keyboard } = useKeyboard();
 
     const panelRef = React.useRef<HTMLElement>(null);
@@ -457,7 +457,7 @@ const SecondarySidebar = ({ bottom = false, leftOffset, height = 230, comboPlace
         <aside
             ref={panelRef}
             tabIndex={-1}
-            aria-label={showPicker ? bindingEditorHeading(activePanel, itemToEdit) : getPanelTitle(activePanel, keyboard?.menus)}
+            aria-label={showPicker ? bindingEditorHeading(activePanel, itemToEdit, initialEditorSlot) : getPanelTitle(activePanel, keyboard?.menus)}
             aria-hidden={state !== "expanded"}
             inert={state !== "expanded"}
             data-binding-open={showPicker ? "true" : undefined}

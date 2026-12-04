@@ -8,7 +8,7 @@ import SidebarItemRow from "@/layout/SecondarySidebar/components/SidebarItemRow"
 import { Input } from "@/components/ui/input";
 import { useKeyBinding } from "@/contexts/KeyBindingContext";
 import { qmkService } from "@/services/qmk.service";
-import { LEADER_PER_KEY_QSID, LEADER_TIMEOUT_QSID, ZERO_REPLACED_SETTINGS, effectiveSetting, parseSettingInput } from "@/constants/qmk-settings";
+import { LEADER_PER_KEY_QSID, LEADER_TIMEOUT_QSID, ZERO_REPLACED_SETTINGS, parseSettingInput } from "@/constants/qmk-settings";
 import { useKeyboard } from "@/contexts/KeyboardContext";
 import { useLayer } from "@/contexts/LayerContext";
 import { useLayoutSettings } from "@/contexts/LayoutSettingsContext";
@@ -20,12 +20,17 @@ import { KeyContent, LeaderOptions } from "@/types/keyboard.types";
 import { keyboardService } from "@/services/keyboard.service";
 import { cn } from "@/lib/utils";
 import DescriptionBlock from "@/layout/SecondarySidebar/components/DescriptionBlock";
+import EditorKey from "@/layout/SecondarySidebar/components/BindingEditor/EditorKey";
+import {
+    FALLBACK_PROMPT, effectiveLeaderTimeout, fallbackEntryIndex, LEADER_FALLBACK_REFUSED_EVENT, announceFallbackRefusal, fallbackRefusal, hasLeaderFallback,
+    leaderFallbackIndex, leaderFallbackKeycode, leaderHasSequence, setLeaderFallback,
+} from "@/constants/leader-fallback";
 
 const LeadersPanel: React.FC = () => {
     const { keyboard, isConnected, setKeyboard } = useKeyboard();
     const { queue } = useChanges();
     const persistBinding = useBindingChanges();
-    const { assignKeycode, isBinding } = useKeyBinding();
+    const { assignKeycode, isBinding, selectLeaderFallback, selectedTarget, clearSelection } = useKeyBinding();
     const { selectedLayer } = useLayer();
     const { layoutMode } = useLayoutSettings();
     const {
@@ -45,15 +50,28 @@ const LeadersPanel: React.FC = () => {
     const isTimeoutSupported = keyboard?.settings?.[LEADER_TIMEOUT_QSID] !== undefined;
     const isPerKeySupported = keyboard?.settings?.[LEADER_PER_KEY_QSID] !== undefined;
     const storedTimeout = keyboard?.settings?.[LEADER_TIMEOUT_QSID];
-    // A stored 0 (older firmware's reset) shows as the 300 ms that x4.3.3 firmware
-    // puts in its place; saving the field writes it.
-    const leaderTimeout = effectiveSetting(LEADER_TIMEOUT_QSID, storedTimeout) ?? ZERO_REPLACED_SETTINGS[LEADER_TIMEOUT_QSID];
+    // A stored 0 (older firmware's reset) shows as what the board uses in its
+    // place: 1000 ms on Sval Leader firmware, 300 ms from x4.3.3 before it.
+    // Saving the field writes it.
+    const leaderTimeout = effectiveLeaderTimeout(storedTimeout, keyboard?.feature_flags5, ZERO_REPLACED_SETTINGS[LEADER_TIMEOUT_QSID]);
     const perKeyTiming = (keyboard?.settings?.[LEADER_PER_KEY_QSID] ?? 0) !== 0;
 
     // Sync local input state when keyboard state changes externally
     useEffect(() => {
         setTimeoutInput(String(leaderTimeout));
     }, [leaderTimeout]);
+
+    // The fallback slot: why the last key wasn't taken, until the slot is left or set.
+    const fallbackWaiting = selectedTarget?.type === "leaderFallback";
+    const [fallbackRefused, setFallbackRefused] = useState<string | null>(null);
+    useEffect(() => {
+        const onRefused = (e: Event) => setFallbackRefused((e as CustomEvent<{ reason: string }>).detail?.reason ?? null);
+        window.addEventListener(LEADER_FALLBACK_REFUSED_EVENT, onRefused);
+        return () => window.removeEventListener(LEADER_FALLBACK_REFUSED_EVENT, onRefused);
+    }, []);
+    useEffect(() => {
+        if (!fallbackWaiting) setFallbackRefused(null);
+    }, [fallbackWaiting]);
 
     if (!keyboard) return null;
 
@@ -107,6 +125,27 @@ const LeadersPanel: React.FC = () => {
     const hoverHeaderClass = hoverHeaderClasses[layerColorName] || hoverHeaderClasses["primary"];
 
     const leaders = keyboard.leaders || [];
+    // The board's one fallback lives in the Leader table as an entry with no
+    // sequence; it is set below, never listed as a sequence.
+    const fallbackSupported = isConnected && hasLeaderFallback(keyboard.feature_flags5) && leaders.length > 0;
+    const fallbackIdx = leaderFallbackIndex(keyboard);
+    const fallbackKeycode = leaderFallbackKeycode(keyboard);
+    const fallbackSelected = selectedTarget?.type === "leaderFallback";
+    const listed = (i: number) => i !== fallbackIdx;
+
+    const writeFallback = async (keycode: string | null) => {
+        if (!keyboard.leaders) return;
+        const refusal = keycode === null ? null : fallbackRefusal(keycode);
+        if (refusal) {
+            announceFallbackRefusal(refusal);
+            return;
+        }
+        const result = setLeaderFallback(keyboard.leaders, keycode);
+        if (!result) return;
+        const updatedKeyboard = { ...keyboard, leaders: result.leaders };
+        setKeyboard(updatedKeyboard);
+        for (const i of result.changed) await persistBinding(updatedKeyboard, "leader", i);
+    };
 
     const handleEdit = (index: number, slot?: { type: "sequence" | "keycode"; index?: number }) => {
         setItemToEdit(index);
@@ -144,6 +183,8 @@ const LeadersPanel: React.FC = () => {
 
         const entry = keyboard.leaders[index];
         const newOptions = entry.options ^ LeaderOptions.ENABLED;
+        // A leader with no sequence stays off: on, it would be the board's fallback.
+        if ((newOptions & LeaderOptions.ENABLED) && !leaderHasSequence(entry)) return;
 
         const updatedLeaders = [...keyboard.leaders];
         updatedLeaders[index] = { ...entry, options: newOptions };
@@ -200,8 +241,57 @@ const LeadersPanel: React.FC = () => {
         assignKeycode("QK_LEADER");
     };
 
-    // Custom key contents for the placeable key with explicit label
-    const leaderKeyContents: KeyContent = { str: "Leader", type: "special" };
+    // The placeable Leader key: with a fallback set it shows it inside, as on the layout.
+    const leaderKeyContents: KeyContent = fallbackKeycode
+        ? (getKeyContents(keyboard, "QK_LEADER") as KeyContent)
+        : { str: "Leader", type: "special" };
+
+    // The fallback slot opens the Leaders editor on the fallback entry, with the
+    // key picker, as the sequence slots do. Typing a key still sets it.
+    const openFallbackEditor = () => {
+        const index = fallbackEntryIndex(leaders);
+        if (index < 0) {
+            selectLeaderFallback();
+            return;
+        }
+        setItemToEdit(index);
+        setBindingTypeToEdit("leaders");
+        setAlternativeHeader(true);
+        setInitialEditorSlot({ type: "fallback" });
+    };
+
+    // The one fallback character: a key slot, picked like any binding slot.
+    const fallbackSlot = (
+        <EditorKey
+            keycode={fallbackKeycode ?? "KC_NO"}
+            selected={fallbackSelected}
+            onClick={() => (fallbackSelected ? clearSelection() : openFallbackEditor())}
+            onClear={fallbackKeycode ? () => { void writeFallback(null); } : undefined}
+            onDrop={(item) => { void writeFallback(item.keycode); }}
+            size="w-10 h-10"
+            variant="medium"
+            unitSize={40}
+            trashCorner
+            wrapperClassName="relative w-10 h-10 group/key"
+            editorType="leaderFallback"
+            editorId={0}
+            editorSlot={0}
+        />
+    );
+    const fallbackHint = fallbackKeycode ? "Typed when no sequence matches" : "None set";
+    // While the slot is selected it waits for a key: the prompt, or why the last key wasn't taken.
+    const fallbackState = fallbackRefused ? "refused" : fallbackSelected ? "waiting" : fallbackKeycode ? "set" : "unset";
+    const fallbackHintNode = (className: string) => (
+        <span
+            className={cn(className, fallbackSelected && "font-semibold text-kb-ink", fallbackRefused && "text-destructive")}
+            role={fallbackSelected ? "status" : undefined}
+            aria-live="polite"
+            data-leader-fallback-hint={fallbackState}
+        >
+            {fallbackRefused ?? (fallbackSelected ? FALLBACK_PROMPT : fallbackHint)}
+            {fallbackSelected && !fallbackRefused && <span className="font-normal text-muted-foreground"> · Esc cancels</span>}
+        </span>
+    );
 
     // Horizontal layout for bottom panel
     if (isHorizontal) {
@@ -225,6 +315,16 @@ const LeadersPanel: React.FC = () => {
                     </div>
                 </div>
 
+                {fallbackSupported && (
+                    <div className="flex flex-col gap-1 flex-shrink-0 rounded-lg bg-gray-50 dark:bg-neutral-800/60 px-2 py-1.5" data-leader-fallback-setting="">
+                        <span className="text-[11px] font-semibold text-kb-ink">Fallback character</span>
+                        <div className="flex flex-row items-center gap-2">
+                            {fallbackSlot}
+                            {fallbackHintNode("text-[11px] text-muted-foreground max-w-[9rem] leading-tight")}
+                        </div>
+                    </div>
+                )}
+
                 {/* Leader entries */}
                 <div className="flex flex-row gap-2 flex-wrap items-start">
                     {leaders.map((entry, i) => {
@@ -233,11 +333,12 @@ const LeadersPanel: React.FC = () => {
                         const hasOutput = entry.output !== "KC_NO" && entry.output !== "";
                         const isDefined = hasSequence || hasOutput;
 
-                        if (!isDefined) return null;
+                        if (!isDefined || !listed(i)) return null;
 
                         return (
                             <div
                                 key={i}
+                                data-binding-row={i}
                                 className={cn(
                                     "relative flex flex-col bg-gray-50 dark:bg-neutral-800/60 rounded-lg p-2 cursor-pointer hover:bg-gray-100 dark:hover:bg-neutral-800 transition-colors group",
                                     !enabled && "opacity-50"
@@ -271,7 +372,7 @@ const LeadersPanel: React.FC = () => {
                             <Plus className="w-6 h-6 text-gray-400 dark:text-neutral-400" />
                         </button>
                     )}
-                    {leaders.filter(e => e.sequence.some(k => k !== "KC_NO" && k !== "") || (e.output !== "KC_NO" && e.output !== "")).length === 0 && (
+                    {leaders.filter((e, i) => listed(i) && (e.sequence.some(k => k !== "KC_NO" && k !== "") || (e.output !== "KC_NO" && e.output !== ""))).length === 0 && (
                         <div className="text-center text-gray-500 dark:text-neutral-400 py-2 px-4 text-sm">
                             No leader sequences configured.
                         </div>
@@ -306,7 +407,7 @@ const LeadersPanel: React.FC = () => {
                     />
                 </div>
                 {/* Leader Timing Settings */}
-                {isConnected && (isTimeoutSupported || isPerKeySupported) && (
+                {isConnected && (isTimeoutSupported || isPerKeySupported || fallbackSupported) && (
                     <div className="pl-6 pr-2 pb-3 pt-4 border-t border-b border-gray-200 dark:border-neutral-700 space-y-3">
                         {isTimeoutSupported && (
                             <div className="flex items-center justify-between gap-4">
@@ -340,9 +441,19 @@ const LeadersPanel: React.FC = () => {
                                 />
                             </div>
                         )}
+                        {fallbackSupported && (
+                            <div className="flex items-center justify-between gap-4" data-leader-fallback-setting="">
+                                <div className="flex flex-col">
+                                    <span className="text-sm font-medium">Fallback character</span>
+                                    {fallbackHintNode("text-xs text-muted-foreground")}
+                                </div>
+                                {fallbackSlot}
+                            </div>
+                        )}
                     </div>
                 )}
                 {leaders.map((entry, i) => {
+                    if (!listed(i)) return null;
                     const enabled = isEnabled(entry.options);
                     const hasSequence = entry.sequence.some(k => k !== "KC_NO" && k !== "");
                     const hasOutput = entry.output !== "KC_NO" && entry.output !== "";

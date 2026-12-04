@@ -363,6 +363,52 @@ export const Key = React.forwardRef<HTMLDivElement, KeyProps>((props, ref) => {
         );
     }
 
+    // --- Sub-renderer for Leader with the board's fallback set: drawn like a layer-tap ---
+    // "Leader" small on top, the fallback character big inside.
+    if (keyContents?.type === "leadfallback") {
+        const legend = keyContents.unset ? "" : (keyContents.str ?? "");
+        const name = keyContents.title || "Leader";
+        return (
+            <div
+                ref={ref}
+                className={styles.containerClasses}
+                data-keycap=""
+                data-lead-fallback={keyContents.unset ? "unset" : "set"}
+                style={styles.boxStyle}
+                onClick={handleClick}
+                onDoubleClick={handleDoubleClick}
+                onMouseEnter={handleMouseEnter}
+                onMouseLeave={handleMouseLeave}
+                onMouseDown={drag.handleMouseDown}
+                onMouseUp={drag.handleMouseUp}
+                title={props.disableTooltip ? name : (title || name)}
+                aria-label={comboInteractive ? undefined : (fullName ?? name)}
+                {...comboAttrs}
+                {...rest}
+            >
+                <FittedHeader text="Leader" size={variant} nominalPx={isSmall ? 10 : isMedium ? 11 : 14} className={headerClass} style={headerStyle} />
+                {legend && legend.length <= 2 ? (
+                    <div className={cn("text-center w-full flex-1 min-h-0 justify-center items-center flex font-bold normal-case", isSmall ? "text-[16px]" : isMedium ? "text-[22px]" : "text-[28px]")}>
+                        {/* A comma, period or underscore sits on the baseline: lift it to the middle. */}
+                        <span className={cn("leading-none", /^[,._]+$/.test(legend) && "-translate-y-[0.3em]")}>{legend}</span>
+                    </div>
+                ) : legend ? (
+                    <FittedLabel
+                        text={legend}
+                        size={variant}
+                        nominalPx={styles.nominalLabelPx}
+                        className="text-center w-full flex-1 justify-center items-center flex font-semibold"
+                    />
+                ) : (
+                    <div aria-hidden="true" className={cn("text-center w-full flex-1 justify-center items-center flex font-semibold opacity-50", isSmall ? "text-[11px]" : isMedium ? "text-[14px]" : "text-[18px]")}>
+                        —
+                    </div>
+                )}
+                {comboFold}
+            </div>
+        );
+    }
+
     // --- Regular key render ---
     // A tile in a picker row fits its label (src/lib/tileLabel.ts); keymap keys keep theirs.
     const centerLabelText = typeof (altgrOnly ?? keyData.centerContent) === "string" ? (altgrOnly ?? keyData.centerContent) as string : null;
