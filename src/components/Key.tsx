@@ -388,8 +388,9 @@ export const Key = React.forwardRef<HTMLDivElement, KeyProps>((props, ref) => {
             >
                 <FittedHeader text="Leader" size={variant} nominalPx={isSmall ? 10 : isMedium ? 11 : 14} className={headerClass} style={headerStyle} />
                 {legend && legend.length <= 2 ? (
-                    <div className={cn("text-center w-full flex-1 justify-center items-center flex font-bold normal-case leading-none", isSmall ? "text-[20px]" : isMedium ? "text-[28px]" : "text-[36px]")}>
-                        {legend}
+                    <div className={cn("text-center w-full flex-1 min-h-0 justify-center items-center flex font-bold normal-case", isSmall ? "text-[16px]" : isMedium ? "text-[22px]" : "text-[28px]")}>
+                        {/* A comma, period or underscore sits on the baseline: lift it to the middle. */}
+                        <span className={cn("leading-none", /^[,._]+$/.test(legend) && "-translate-y-[0.3em]")}>{legend}</span>
                     </div>
                 ) : legend ? (
                     <FittedLabel
