@@ -39,17 +39,17 @@ export interface FirmwareReleasePin {
 /** Releases pinned into this build. */
 export const CARRIED_RELEASES: FirmwareReleasePin[] = [
     {
-        tag: "x4.6.8",
+        tag: "x4.6.9",
         kind: "x",
-        fwVersion: 35,
+        fwVersion: 36,
         updaterProtocol: 4,
         svalProtocol: 3,
         file: {
-            uf2: "svalboard_sval_x4.6.8.uf2",
-            sha256: "20248a2a034e718217818d46baa854287f827267799e5e8236fc155ca79ff6c4",
-            size: 376832,
+            uf2: "svalboard_sval_x4.6.9.uf2",
+            sha256: "7c0acffe4d4c68dc16dec571d5d4c8cab17b56e2d6ade33f15efef52e0436fea",
+            size: 393216,
         },
-        notesUrl: "https://github.com/svalboard/qmk/releases/tag/x4.6.8",
+        notesUrl: "https://github.com/svalboard/qmk/releases/tag/x4.6.9",
     },
 ];
 

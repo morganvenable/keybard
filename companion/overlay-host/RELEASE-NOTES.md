@@ -9,6 +9,18 @@ This release is a portable ZIP for 64-bit Windows 10 and 11, not a signed instal
 - **Reload button:** a circular-arrow button beside the overlay's collapse button reads the board layout again, as **Reload board layout** in the menu does.
 - **Overlay no longer goes blank for good:** after a sleep or a pause, the overlay could stay empty until you reloaded the layout; it now gets its layout back by itself. A crashed overlay page loads again by itself, and the overlay writes `overlay.log` in its data folder.
 
+## New in x4.6.9
+
+Goes with Svalboard firmware x4.6.9, and bundles the Keybard that next.keybard.svalboard.com now runs:
+
+- **App Layers:** add rules for programs and websites under App Layers, on the left. Keybard Overlay tells the keyboard which one is in front, on Windows and on the Linux test build, where website rules work in Firefox and Chrome-based browsers.
+- **Device Status:** Settings › About shows your keyboard's status, correct on any keyboard layout.
+- **Imports:** a large import or restore no longer stops partway while the keyboard is saving.
+- **Sniper and Boost:** their badges stay at both trackballs while on, instead of jumping to the one you move.
+- **Reload button:** next to minimize, it brings back the overlay; the overlay also no longer goes blank after sleep.
+- **Mac test build:** a separate Keybard Overlay for macOS, unsigned, for testers; see README-MAC.md for how to open it.
+- **Left rail:** Combos, Leaders, Overrides, Alt-Repeat and App Layers each have their own button.
+
 ## New in x4.6.8
 
 Goes with Svalboard firmware x4.6.8, and bundles the Keybard that next.keybard.svalboard.com now runs:
