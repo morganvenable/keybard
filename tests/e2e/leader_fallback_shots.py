@@ -9,6 +9,8 @@ light and dark and for the sidebar and the bottom bar:
   leaders-set      the Leaders panel: Leader, Leader with fallback, the timeout and the fallback
   layout-unset     the same after clearing the fallback (the key shows a dash)
   leaders-unset    the Leaders panel with no fallback
+  leaders-waiting  the fallback slot selected, asking for a key
+  leaders-refused  the same after F5, with why it wasn't taken
   picker           Special Keys > Other, Leader with fallback next to Leader
   combo-refused    a combo refusing Leader as an input, with its reason
   combo-output     the same combo taking Leader as its output
@@ -77,12 +79,27 @@ def run(browser, scheme: str, position: str):
     shot(page, f"leaders-unset-{tag}")
     shot(page, f"layout-unset-{tag}")
 
-    # Set it again from the picker: select the slot, then type a comma.
-    setting.locator('[data-keycap]').first.click()
+    # Select the slot: it asks for a key. A key that types no character is
+    # refused with its reason, Esc cancels, and a typed comma sets it.
+    hint = page.locator("[data-leader-fallback-hint]")
+    slot = setting.locator('[data-keycap]').first
+    slot.click()
+    expect(hint).to_have_attribute("data-leader-fallback-hint", "waiting", timeout=5000)
+    expect(hint).to_contain_text("Press a key")
+    page.mouse.move(1590, 600)
     page.wait_for_timeout(300)
+    shot(page, f"leaders-waiting-{tag}")
+    page.keyboard.press("F5")
+    expect(hint).to_have_attribute("data-leader-fallback-hint", "refused", timeout=5000)
+    expect(hint).to_contain_text("Pick a letter, number or symbol.")
+    shot(page, f"leaders-refused-{tag}")
+    page.keyboard.press("Escape")
+    expect(hint).to_have_attribute("data-leader-fallback-hint", "unset", timeout=5000)
+    slot.click()
     page.keyboard.press("Comma")
     apply_all(page)
     expect(page.locator('[data-lead-fallback="set"]').first).to_be_visible(timeout=8000)
+    expect(hint).to_have_attribute("data-leader-fallback-hint", "set", timeout=5000)
 
     open_panel(page, "Special Keys") if page.get_by_role("button", name="Special Keys", exact=True).count() else open_panel(page, "Special")
     tile = page.get_by_label("Leader with fallback").first

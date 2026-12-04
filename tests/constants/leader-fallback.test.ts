@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeAll } from 'vitest';
 import {
-    COMBO_LEADER_REFUSAL, LEAD_FALLBACK, SVIL_FLAG5_LEADER_FALLBACK, boardHasLeadFallbackKey, comboInputRefusal,
+    COMBO_LEADER_REFUSAL, FALLBACK_LEADER_REFUSAL, FALLBACK_MODIFIER_REFUSAL, FALLBACK_NOT_CHARACTER, fallbackRefusal, LEAD_FALLBACK, SVIL_FLAG5_LEADER_FALLBACK, boardHasLeadFallbackKey, comboInputRefusal,
     fallbackLegend, hasLeaderFallback, isLeaderKeycode, leaderFallbackIndex, leaderFallbackKeycode, setLeaderFallback,
 } from '../../src/constants/leader-fallback';
 import { keyService } from '../../src/services/key.service';
@@ -104,5 +104,26 @@ describe('the legend', () => {
     it('shows it unset when there is no fallback, or the firmware has none', () => {
         expect(getKeyContents(board([]), LEAD_FALLBACK).unset).toBe(true);
         expect(getKeyContents(board([entry(0, [], 'KC_COMMA', ON)], 0), LEAD_FALLBACK).unset).toBe(true);
+    });
+});
+
+describe('fallbackRefusal', () => {
+    it('takes character keys, alone or with Shift', () => {
+        for (const kc of ['KC_COMM', 'KC_A', 'KC_1', 'KC_SPC', 'KC_SLSH', 'LSFT(KC_COMM)', 'RSFT(KC_DOT)', 0x36]) {
+            expect(fallbackRefusal(kc)).toBeNull();
+        }
+    });
+    it('refuses keys that type no character', () => {
+        for (const kc of ['KC_F1', 'KC_ENT', 'KC_LEFT', 'KC_LSFT', 'MO(1)', 'LT(1,KC_A)', 'KC_P1', '']) {
+            expect(fallbackRefusal(kc)).toBe(FALLBACK_NOT_CHARACTER);
+        }
+    });
+    it('refuses Ctrl, Alt and GUI', () => {
+        for (const kc of ['LCTL(KC_A)', 'LALT(KC_COMM)', 'LGUI(KC_A)', 'C_S(KC_A)']) {
+            expect(fallbackRefusal(kc)).toBe(FALLBACK_MODIFIER_REFUSAL);
+        }
+    });
+    it('refuses Leader keys', () => {
+        expect(fallbackRefusal('QK_LEADER')).toBe(FALLBACK_LEADER_REFUSAL);
     });
 });

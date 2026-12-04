@@ -22,7 +22,8 @@ import { cn } from "@/lib/utils";
 import DescriptionBlock from "@/layout/SecondarySidebar/components/DescriptionBlock";
 import EditorKey from "@/layout/SecondarySidebar/components/BindingEditor/EditorKey";
 import {
-    LEAD_FALLBACK, boardHasLeadFallbackKey, hasLeaderFallback, isLeaderKeycode, leaderFallbackIndex, leaderFallbackKeycode, leaderHasSequence, setLeaderFallback,
+    FALLBACK_PROMPT, LEAD_FALLBACK, LEADER_FALLBACK_REFUSED_EVENT, announceFallbackRefusal, boardHasLeadFallbackKey, fallbackRefusal, hasLeaderFallback,
+    leaderFallbackIndex, leaderFallbackKeycode, leaderHasSequence, setLeaderFallback,
 } from "@/constants/leader-fallback";
 
 const LeadersPanel: React.FC = () => {
@@ -58,6 +59,18 @@ const LeadersPanel: React.FC = () => {
     useEffect(() => {
         setTimeoutInput(String(leaderTimeout));
     }, [leaderTimeout]);
+
+    // The fallback slot: why the last key wasn't taken, until the slot is left or set.
+    const fallbackWaiting = selectedTarget?.type === "leaderFallback";
+    const [fallbackRefused, setFallbackRefused] = useState<string | null>(null);
+    useEffect(() => {
+        const onRefused = (e: Event) => setFallbackRefused((e as CustomEvent<{ reason: string }>).detail?.reason ?? null);
+        window.addEventListener(LEADER_FALLBACK_REFUSED_EVENT, onRefused);
+        return () => window.removeEventListener(LEADER_FALLBACK_REFUSED_EVENT, onRefused);
+    }, []);
+    useEffect(() => {
+        if (!fallbackWaiting) setFallbackRefused(null);
+    }, [fallbackWaiting]);
 
     if (!keyboard) return null;
 
@@ -122,7 +135,11 @@ const LeadersPanel: React.FC = () => {
 
     const writeFallback = async (keycode: string | null) => {
         if (!keyboard.leaders) return;
-        if (keycode !== null && isLeaderKeycode(keycode)) return;
+        const refusal = keycode === null ? null : fallbackRefusal(keycode);
+        if (refusal) {
+            announceFallbackRefusal(refusal);
+            return;
+        }
         const result = setLeaderFallback(keyboard.leaders, keycode);
         if (!result) return;
         const updatedKeyboard = { ...keyboard, leaders: result.leaders };
@@ -252,6 +269,19 @@ const LeadersPanel: React.FC = () => {
         />
     );
     const fallbackHint = fallbackKeycode ? "Typed when no sequence matches" : "None set. The key acts as Leader.";
+    // While the slot is selected it waits for a key: the prompt, or why the last key wasn't taken.
+    const fallbackState = fallbackRefused ? "refused" : fallbackSelected ? "waiting" : fallbackKeycode ? "set" : "unset";
+    const fallbackHintNode = (className: string) => (
+        <span
+            className={cn(className, fallbackSelected && "font-semibold text-kb-ink", fallbackRefused && "text-destructive")}
+            role={fallbackSelected ? "status" : undefined}
+            aria-live="polite"
+            data-leader-fallback-hint={fallbackState}
+        >
+            {fallbackRefused ?? (fallbackSelected ? FALLBACK_PROMPT : fallbackHint)}
+            {fallbackSelected && !fallbackRefused && <span className="font-normal text-muted-foreground"> · Esc cancels</span>}
+        </span>
+    );
 
     // Horizontal layout for bottom panel
     if (isHorizontal) {
@@ -300,7 +330,7 @@ const LeadersPanel: React.FC = () => {
                         <span className="text-[11px] font-semibold text-kb-ink">Fallback character</span>
                         <div className="flex flex-row items-center gap-2">
                             {fallbackSlot}
-                            <span className="text-[11px] text-muted-foreground max-w-[9rem] leading-tight">{fallbackHint}</span>
+                            {fallbackHintNode("text-[11px] text-muted-foreground max-w-[9rem] leading-tight")}
                         </div>
                     </div>
                 )}
@@ -442,7 +472,7 @@ const LeadersPanel: React.FC = () => {
                             <div className="flex items-center justify-between gap-4" data-leader-fallback-setting="">
                                 <div className="flex flex-col">
                                     <span className="text-sm font-medium">Fallback character</span>
-                                    <span className="text-xs text-muted-foreground">{fallbackHint}</span>
+                                    {fallbackHintNode("text-xs text-muted-foreground")}
                                 </div>
                                 {fallbackSlot}
                             </div>

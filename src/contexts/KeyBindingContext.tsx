@@ -9,7 +9,7 @@ import { isEditorInput } from "@/utils/editor-input";
 import { keyboardService } from "@/services/keyboard.service";
 import { prepareOverrideForEdit } from "@/utils/key-override";
 import { startNewAltRepeat, startNewCombo, startNewLeader } from "@/utils/combo-edit";
-import { announceComboInputRefusal, comboInputRefusal, isLeaderKeycode, setLeaderFallback } from "@/constants/leader-fallback";
+import { announceComboInputRefusal, announceFallbackRefusal, comboInputRefusal, fallbackRefusal, FALLBACK_MODIFIER_REFUSAL, FALLBACK_NOT_CHARACTER, setLeaderFallback } from "@/constants/leader-fallback";
 import { KEYBOARD_EVENT_MAP } from "@/utils/keyboard-mapper";
 import { getOrderedKeyPositions, SerialMode } from "@/utils/serial-assignment";
 import { DEFAULT_TAPDANCE_TERM_MS, startTapdance } from "@/utils/tapdance-term";
@@ -598,7 +598,12 @@ export const KeyBindingProvider: React.FC<{ children: React.ReactNode }> = ({ ch
                 case "leaderFallback": {
                     // The board's one fallback: an empty-sequence Leader entry (src/constants/leader-fallback.ts).
                     const keycodeName = typeof keycode === "string" ? keycode : keyService.stringify(keycode);
-                    if (isLeaderKeycode(keycodeValue)) return;
+                    // A character key, alone or with Shift; KC_NO (the blank key) clears it.
+                    const refusal = keycodeValue === 0 ? null : fallbackRefusal(keycodeValue);
+                    if (refusal) {
+                        announceFallbackRefusal(refusal);
+                        return;
+                    }
                     const result = setLeaderFallback(updatedKeyboard.leaders ?? [], keycodeValue === 0 ? null : keycodeName);
                     if (!result) return;
                     updatedKeyboard.leaders = result.leaders;
@@ -775,8 +780,35 @@ export const KeyBindingProvider: React.FC<{ children: React.ReactNode }> = ({ ch
             if (matrixTesterOpen()) return;
             const typingBindsKey = getSetting("typing-binds-key");
 
-            if (!typingBindsKey || !selectedTargetRef.current || event.defaultPrevented || event.repeat) return;
+            if (!selectedTargetRef.current || event.defaultPrevented || event.repeat) return;
             if (isEditorInput(event.target)) return;
+
+            // The Leader fallback slot takes one typed character whatever the
+            // "Typing Binds a Key" setting: Shift is kept, Esc cancels.
+            if (selectedTargetRef.current.type === "leaderFallback") {
+                if (/^(Shift|Control|Alt|Meta)(Left|Right)$/.test(event.code)) return;
+                event.preventDefault();
+                event.stopPropagation();
+                if (event.code === "Escape") {
+                    clearSelection();
+                    return;
+                }
+                if (event.ctrlKey || event.altKey || event.metaKey) {
+                    announceFallbackRefusal(FALLBACK_MODIFIER_REFUSAL);
+                    return;
+                }
+                const kc = KEYBOARD_EVENT_MAP[event.code];
+                const mods = modifierStateRef.current;
+                const shift = event.shiftKey ? (mods.has("ShiftRight") && !mods.has("ShiftLeft") ? "RSFT" : "LSFT") : "";
+                if (!kc) {
+                    announceFallbackRefusal(FALLBACK_NOT_CHARACTER);
+                    return;
+                }
+                assignKeycode(shift ? `${shift}(${kc})` : kc);
+                return;
+            }
+
+            if (!typingBindsKey) return;
 
             const qmkKeycode = KEYBOARD_EVENT_MAP[event.code];
 
@@ -854,7 +886,7 @@ export const KeyBindingProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         return () => {
             window.removeEventListener("keydown", handleKeyDown);
         };
-    }, [assignKeycode, getSetting]);
+    }, [assignKeycode, clearSelection, getSetting]);
 
     const value: KeyBindingContextType = {
         selectedTarget,

@@ -66,6 +66,42 @@ export function comboInputRefusal(keycode: string | number | undefined | null): 
 
 /** Why a key can't be the fallback, or null when it can. */
 export const FALLBACK_LEADER_REFUSAL = "A Leader key can't be the fallback.";
+/** Shown when the key isn't a character key. */
+export const FALLBACK_NOT_CHARACTER = "Pick a letter, number or symbol.";
+/** Shown when Ctrl, Alt or GUI was held. */
+export const FALLBACK_MODIFIER_REFUSAL = "Shift is the only modifier it takes.";
+/** The slot's prompt while it waits for a key. */
+export const FALLBACK_PROMPT = "Press a key";
+
+const QK_LSFT = 0x0200;
+const QK_RSFT = 0x1200;
+/** A character key: letters, digits, space, the punctuation keys and the ISO backslash key. */
+const isCharacterCode = (code: number) =>
+    (code >= 0x04 && code <= 0x27) || (code >= 0x2c && code <= 0x38) || code === 0x64;
+
+/**
+ * Why a keycode can't be the fallback, or null when it can. The firmware types
+ * the fallback as a basic keycode: a character key, alone or with Shift
+ * (Shift and comma give "<").
+ */
+export function fallbackRefusal(keycode: string | number | undefined | null): string | null {
+    if (keycode === undefined || keycode === null || keycode === "") return FALLBACK_NOT_CHARACTER;
+    const code = typeof keycode === "number" ? keycode : keyService.parse(keycode);
+    if (!Number.isFinite(code) || code <= 0) return FALLBACK_NOT_CHARACTER;
+    if (isLeaderKeycode(code)) return FALLBACK_LEADER_REFUSAL;
+    const base = code & 0xff;
+    const mods = code & 0xff00;
+    if (code > 0x1fff || !isCharacterCode(base)) return FALLBACK_NOT_CHARACTER;
+    if (mods === 0 || mods === QK_LSFT || mods === QK_RSFT) return null;
+    return FALLBACK_MODIFIER_REFUSAL;
+}
+
+/** Window event the Leaders panel listens for, to show why a key wasn't taken as the fallback. */
+export const LEADER_FALLBACK_REFUSED_EVENT = "keybard:leader-fallback-refused";
+export function announceFallbackRefusal(reason: string): void {
+    if (typeof window === "undefined") return;
+    window.dispatchEvent(new CustomEvent(LEADER_FALLBACK_REFUSED_EVENT, { detail: { reason } }));
+}
 
 const blankEntry = (ldrid: number): LeaderEntry => ({ ldrid, sequence: [], output: "KC_NO", options: 0 });
 
