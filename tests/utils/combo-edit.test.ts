@@ -49,7 +49,11 @@ describe('new leaders and alt-repeat keys start on', () => {
 
     it('turns a leader on when its first key goes into a blank slot', () => {
         expect(startNewLeader(leader([...NO5]), leader(['KC_A', ...NO5.slice(1)])).options).toBe(LeaderOptions.ENABLED);
-        expect(startNewLeader(leader([...NO5]), leader([...NO5], 'KC_B')).options).toBe(LeaderOptions.ENABLED);
+    });
+    it('keeps a leader with no sequence off: on, the firmware reads it as the fallback', () => {
+        expect(startNewLeader(leader([...NO5]), leader([...NO5], 'KC_B')).options).toBe(0);
+        expect(startNewLeader(leader([...NO5], 'KC_B'), leader(['KC_A', ...NO5.slice(1)], 'KC_B')).options).toBe(LeaderOptions.ENABLED);
+        expect(startNewLeader(leader(['KC_A'], 'KC_B', LeaderOptions.ENABLED), leader([], 'KC_B', LeaderOptions.ENABLED)).options).toBe(0);
     });
     it('leaves a leader that had keys as it was, and a blank one that stays blank', () => {
         expect(startNewLeader(leader(['KC_A', ...NO5.slice(1)]), leader(['KC_A', 'KC_B', 'KC_NO', 'KC_NO', 'KC_NO'])).options).toBe(0);

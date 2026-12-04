@@ -24,9 +24,17 @@ export function startNewCombo(before: ComboEntry | undefined, after: ComboEntry)
 export const isBlankLeader = (leader: LeaderEntry | undefined): boolean =>
     !leader || ((leader.sequence ?? []).every(isEmptyKey) && isEmptyKey(leader.output));
 
-/** The same rule for leaders: the first key or output in a blank slot turns it on. Mutates and returns `after`. */
+const hasSequence = (leader: LeaderEntry | undefined) => !!leader && (leader.sequence ?? []).some((k) => !isEmptyKey(k));
+
+/**
+ * The same rule for leaders: the first sequence key in a slot that had none
+ * turns it on. A sequence leader with no sequence is always off: the firmware
+ * reads an enabled entry with an empty sequence as the board's fallback
+ * (src/constants/leader-fallback.ts). Mutates and returns `after`.
+ */
 export function startNewLeader(before: LeaderEntry | undefined, after: LeaderEntry): LeaderEntry {
-    if (isBlankLeader(before) && !isBlankLeader(after)) after.options = (after.options ?? 0) | LeaderOptions.ENABLED;
+    if (!hasSequence(after)) after.options = (after.options ?? 0) & ~LeaderOptions.ENABLED;
+    else if (!hasSequence(before) && !isBlankLeader(after)) after.options = (after.options ?? 0) | LeaderOptions.ENABLED;
     return after;
 }
 

@@ -29,6 +29,7 @@ function showBadge(choice: FakeBoardChoice, wipe: () => void) {
         : choice === "no-module" ? `${FAKE_BOARD_PRODUCT_NAME}, no pointing module`
         : choice === "touchpad-434" ? `${FAKE_BOARD_PRODUCT_NAME}, touchpads, v4.3.4 firmware`
         : choice === "altrepeat" ? `${FAKE_BOARD_PRODUCT_NAME}, one Alt-Repeat entry`
+        : choice === "leader" ? `${FAKE_BOARD_PRODUCT_NAME}, Leader with fallback`
         : choice === "legends" ? `${FAKE_BOARD_PRODUCT_NAME}, legend samples`
         : choice === "unread" ? `${FAKE_BOARD_PRODUCT_NAME}, some reads unanswered` : FAKE_BOARD_PRODUCT_NAME;
     const reset = document.createElement("button");
@@ -60,13 +61,13 @@ export function installFakeBoard(choice: FakeBoardChoice): HIDDevice {
     const pads = choice === "touchpad" || choice === "touchpad-gestures" || choice === "touchpad-434" || pointing;
     // "unread" is this firmware on a board that doesn't answer the QMK settings, two custom
     // values, and holds a tap dance with a term of 0.
-    const current = choice === "combo-names" || choice === "turbo6" || choice === "leader0" || choice === "unread" || choice === "legends" || choice === "altrepeat" || choice === "two-balls" || choice === "ball-trackpoint" || choice === "no-module" || pads;
+    const current = choice === "combo-names" || choice === "turbo6" || choice === "leader0" || choice === "unread" || choice === "legends" || choice === "altrepeat" || choice === "leader" || choice === "two-balls" || choice === "ball-trackpoint" || choice === "no-module" || pads;
     const modules = choice === "two-balls" ? { left: "pmw3389", right: "pmw3389" } as const
         : choice === "ball-trackpoint" ? { left: "pmw3389", right: "trackpoint" } as const : undefined;
     // The debug console command (0x3E) came after v4.3.4.
     const device = new FakeSvalboardDevice({ comboLabels: choice !== "old", typingPause: current, flickerLatch: current,
         debugConsole: current && choice !== "touchpad-434", statusReport: current && choice !== "touchpad-434", debounceSwitch: current,
-        timingUsOnly: current, seedTurbo: choice === "turbo6" ? 6 : undefined, seedLeaderZero: choice === "leader0", seedUnread: choice === "unread", seedLegends: choice === "legends", seedAltRepeat: choice === "altrepeat", reportLength: current ? 64 : 32,
+        timingUsOnly: current, seedTurbo: choice === "turbo6" ? 6 : undefined, seedLeaderZero: choice === "leader0", seedUnread: choice === "unread", seedLegends: choice === "legends", seedAltRepeat: choice === "altrepeat", seedLeader: choice === "leader", reportLength: current ? 64 : 32,
         padGestures: current, scrollSpeed: current && choice !== "touchpad-434", autoMouseLayers: current && choice !== "touchpad-434", appRules: current && choice !== "touchpad-434", leftTrackball: pointing, touchpad: pads, modules, hostTouchpad: choice === "touchpad" || choice === "touchpad-434" || choice === "pointing-os", multiFinger: choice !== "touchpad-434" });
     const wipe = () => {
         device.forgetSettings();

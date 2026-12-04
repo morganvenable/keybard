@@ -2,6 +2,7 @@ import { CODEMAP } from "@/constants/keygen";
 import { customKeycodeShortName } from "@/constants/custom-keycode-labels";
 import { keyService } from "@/services/key.service";
 import { KeyboardInfo } from "@/types/keyboard.types";
+import { LEAD_FALLBACK, boardHasLeadFallbackKey, fallbackLegend, isLeaderKeycode, leaderFallbackKeycode } from "@/constants/leader-fallback";
 
 /**
  * True if a keycode refers to a tap dance, e.g. "TD(3)" or its numeric form.
@@ -225,6 +226,21 @@ export function getKeyContents(KBINFO: KeyboardInfo, keystr: any): any {
         // Fallback to default if not found
         const def = keyService.define(keystr);
         return def ? { ...def, top: keystr } : def;
+    }
+
+    // Leader with fallback: drawn like a layer-tap, "Leader" on top and the
+    // board's fallback character inside (src/constants/leader-fallback.ts).
+    if (boardHasLeadFallbackKey(KBINFO) && keyService.stringify(keyid) === LEAD_FALLBACK) {
+        const fallback = leaderFallbackKeycode(KBINFO);
+        const inner = fallback && !isLeaderKeycode(fallback) ? getKeyContents(KBINFO, fallback) : undefined;
+        const legend = fallbackLegend(inner?.str);
+        return {
+            type: "leadfallback",
+            top: "Leader",
+            str: legend,
+            unset: !legend,
+            title: legend ? `Leader. No match types "${legend}".` : "Leader. No fallback set.",
+        };
     }
 
     // Handle QK_USER keys with custom keycodes (QMK range: QK_USER_0-QK_USER_447)

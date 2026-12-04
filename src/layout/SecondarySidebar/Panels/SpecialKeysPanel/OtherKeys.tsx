@@ -4,6 +4,8 @@ import { useLayer } from "@/contexts/LayerContext";
 import { useLayoutSettings } from "@/contexts/LayoutSettingsContext";
 import { useKeyboard } from "@/contexts/KeyboardContext";
 import { keyService } from "@/services/key.service";
+import { getKeyContents } from "@/utils/keys";
+import { LEAD_FALLBACK, boardHasLeadFallbackKey } from "@/constants/leader-fallback";
 
 import { hoverBackgroundClasses, hoverBorderClasses, hoverHeaderClasses } from "@/utils/colors";
 
@@ -30,6 +32,8 @@ const OtherKeys = ({ compact, variant: variantOverride }: Props) => {
         { keycode: "QK_ALT_REPEAT_KEY", label: "Alt-Rep", name: "Alt Repeat" },
         { keycode: "QK_LAYER_LOCK", label: "Lyr Lock", name: "Layer Lock" },
         { keycode: "QK_LEADER", label: "Leader", name: "Leader" },
+        // Leader with fallback sits next to Leader; it draws its fallback inside.
+        ...(boardHasLeadFallbackKey(keyboard) ? [{ keycode: LEAD_FALLBACK, label: "Leader", name: "Leader with fallback" }] : []),
     ];
 
     return (
@@ -52,6 +56,7 @@ const OtherKeys = ({ compact, variant: variantOverride }: Props) => {
                             keycode={k.keycode}
                             label={displayLabel}
                             fullName={k.name}
+                            keyContents={k.keycode === LEAD_FALLBACK && keyboard ? getKeyContents(keyboard, k.keycode) : undefined}
                             layerColor="sidebar"
                             headerClassName={`bg-kb-sidebar-dark ${hoverHeaderClass}`}
                             isRelative

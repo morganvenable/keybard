@@ -87,6 +87,7 @@ const LeaderEditor: FC<Props> = ({ bar = false, barEnd }) => {
 
             setValue(sourceSlot, targetVal);
             setValue(targetSlot, sourceVal);
+            startNewLeader(keyboard.leaders?.[leaderIndex], entry);
 
             setKeyboard(updatedKeyboard);
             await persistBinding(updatedKeyboard, "leader", leaderIndex);
@@ -126,6 +127,8 @@ const LeaderEditor: FC<Props> = ({ bar = false, barEnd }) => {
         } else if (slot === "output") {
             updatedKeyboard.leaders![leaderIndex].output = "KC_NO";
         }
+        // A leader whose sequence is now empty turns off (an enabled empty entry is the fallback).
+        startNewLeader(keyboard.leaders?.[leaderIndex], updatedKeyboard.leaders![leaderIndex]);
 
         setKeyboard(updatedKeyboard);
 

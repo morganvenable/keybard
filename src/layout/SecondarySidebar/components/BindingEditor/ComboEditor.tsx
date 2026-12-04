@@ -1,4 +1,4 @@
-import { FC, ReactNode, useEffect } from "react";
+import { FC, ReactNode, useEffect, useState } from "react";
 import { ArrowRightFromLine, Plus } from "lucide-react";
 
 import { useKeyBinding } from "@/contexts/KeyBindingContext";
@@ -12,6 +12,7 @@ import EditorKey from "./EditorKey";
 import { BAR_KEY_PX, BAR_KEY_SIZE, BAR_KEY_VARIANT, BarEnd, BarRow, BarSep, BarSlot } from "./EditorBar";
 import { ComboEntry } from "@/types/keyboard.types";
 import { startNewCombo } from "@/utils/combo-edit";
+import { COMBO_INPUT_REFUSED_EVENT, announceComboInputRefusal, comboInputRefusal } from "@/constants/leader-fallback";
 
 interface ComboEditorProps {
     /** One compact row for the underslung placements (dock, anchored, float). */
@@ -31,6 +32,25 @@ const ComboEditor: FC<ComboEditorProps> = ({ strip = false, bar = false, barEnd 
     const isCompact = strip || isHorizontal;
     const keySize = bar ? BAR_KEY_SIZE : isCompact ? "w-[45px] h-[45px]" : "w-[50px] h-[50px]";
     const keyVariant = bar ? BAR_KEY_VARIANT : isCompact ? "medium" : "default";
+
+    // Why the last key was refused as a combo input (Leader keys), shown for a few seconds.
+    const [refusal, setRefusal] = useState<string | null>(null);
+    useEffect(() => {
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const onRefused = (e: Event) => {
+            setRefusal((e as CustomEvent<{ reason: string }>).detail?.reason ?? null);
+            clearTimeout(timer);
+            timer = setTimeout(() => setRefusal(null), 5000);
+        };
+        window.addEventListener(COMBO_INPUT_REFUSED_EVENT, onRefused);
+        return () => { window.removeEventListener(COMBO_INPUT_REFUSED_EVENT, onRefused); clearTimeout(timer); };
+    }, []);
+    // A new combo, or a key that went in, ends the notice.
+    const comboShape = JSON.stringify(keyboard?.combos?.[itemToEdit ?? -1] ?? null);
+    useEffect(() => setRefusal(null), [itemToEdit, comboShape]);
+    const refusalNote = refusal ? (
+        <p role="status" className="text-xs font-medium text-kb-warn-ink bg-kb-warn-bg rounded px-2 py-1 w-fit">{refusal}</p>
+    ) : null;
 
     // Fix type assertion
     const currCombo = keyboard?.combos?.[itemToEdit!] as ComboEntry;
@@ -71,6 +91,12 @@ const ComboEditor: FC<ComboEditorProps> = ({ strip = false, bar = false, barEnd 
                 // Get values
                 const sourceVal = sourceSlot < 4 ? newKeys[sourceSlot] : combo.output;
                 const targetVal = targetSlot < 4 ? newKeys[targetSlot] : combo.output;
+                // A Leader output can't move into an input slot.
+                const refused = (targetSlot < 4 && comboInputRefusal(sourceVal)) || (sourceSlot < 4 && comboInputRefusal(targetVal));
+                if (refused) {
+                    announceComboInputRefusal(refused);
+                    return;
+                }
 
                 // Set values (Swap)
                 if (sourceSlot < 4) newKeys[sourceSlot] = targetVal;
@@ -86,7 +112,12 @@ const ComboEditor: FC<ComboEditorProps> = ({ strip = false, bar = false, barEnd 
             setKeyboard(updatedKeyboard);
             await persistBinding(updatedKeyboard, "combo", itemToEdit);
         } else {
-            // Standard assignment (replace)
+            // Standard assignment (replace). Leader keys can't be combo inputs.
+            const refused = slot < 4 ? comboInputRefusal(item.keycode) : null;
+            if (refused) {
+                announceComboInputRefusal(refused);
+                return;
+            }
             const combos = [...keyboard.combos];
             if (combos[itemToEdit]) {
                 const combo = { ...combos[itemToEdit] };
@@ -165,6 +196,7 @@ const ComboEditor: FC<ComboEditorProps> = ({ strip = false, bar = false, barEnd 
     // Bar: [k1] + [k2] + [k3] + [k4] -> output, labeled, controls at the end.
     if (bar) {
         return (
+            <div className="flex flex-col gap-1.5 min-w-0">
             <BarRow label="Combo keys" oneLine>
                 {[0, 1, 2, 3].map((slotIdx) => [
                     slotIdx > 0 && <BarSep key={`sep${slotIdx}`}><Plus /></BarSep>,
@@ -174,6 +206,8 @@ const ComboEditor: FC<ComboEditorProps> = ({ strip = false, bar = false, barEnd 
                 <BarSlot label="Output">{renderComboKey(currCombo.output, 4)}</BarSlot>
                 <BarEnd>{barEnd}</BarEnd>
             </BarRow>
+            {refusalNote}
+            </div>
         );
     }
 
@@ -192,6 +226,7 @@ const ComboEditor: FC<ComboEditorProps> = ({ strip = false, bar = false, barEnd 
                     <ArrowRightFromLine aria-hidden="true" className="w-4 h-4 shrink-0 text-kb-ink" />
                     {renderComboKey(currCombo.output, 4)}
                 </div>
+                {refusalNote}
             </div>
         );
     }
@@ -214,6 +249,7 @@ const ComboEditor: FC<ComboEditorProps> = ({ strip = false, bar = false, barEnd 
                     <span className="text-xs font-medium text-slate-500 dark:text-neutral-400 mb-1">Output</span>
                     {renderComboKey(currCombo.output, 4)}
                 </div>
+                {refusalNote}
             </div>
         );
     }
@@ -249,6 +285,8 @@ const ComboEditor: FC<ComboEditorProps> = ({ strip = false, bar = false, barEnd 
                     </div>
                 </div>
             </div>
+
+            {refusalNote}
 
             {/* Info */}
             <div className="text-xs text-muted-foreground mt-2">

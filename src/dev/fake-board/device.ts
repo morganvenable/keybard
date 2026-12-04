@@ -2,7 +2,7 @@
 // by the simulated firmware (firmware.ts) instead of a USB keyboard.
 import { loadStoredBoard, storeBoard, wipeFakeBoard, type FakeBoardState } from "./board";
 import { FakeSvalFirmware, type FakeModule } from "./firmware";
-import { seedAltRepeat, seedBoard, seedKeymap, seedLegends } from "./seed";
+import { seedAltRepeat, seedBoard, seedKeymap, seedLeader, seedLegends } from "./seed";
 
 /** What the simulated board calls itself, so nobody takes it for a real one. */
 export const FAKE_BOARD_PRODUCT_NAME = "Simulated Svalboard";
@@ -32,6 +32,10 @@ export interface FakeSvalboardOptions {
     autoMouseLayers?: boolean;
     /** Firmware with app rules (0x40, 0x41). Default true. */
     appRules?: boolean;
+    /** Firmware with SV_LEAD_FALLBACK (GET_INFO byte 22 bit 2). Default true. */
+    leaderFallback?: boolean;
+    /** Leader with fallback on comma, two sequences and a 1000 ms timeout (seedLeader). Fresh on every load. */
+    seedLeader?: boolean;
     /** A PMW3389 trackball on the left half, the touchpad on the right. Default false. */
     leftTrackball?: boolean;
     /** An Azoteq touchpad on each half. Default false. */
@@ -162,7 +166,7 @@ export class FakeSvalboardDevice extends EventTarget {
         super();
         this.reportLength = options.reportLength ?? FAKE_BOARD_REPORT_LENGTH;
         this.collections = [rawHidCollection(this.reportLength)];
-        const persist = options.persist ?? (!options.state && options.seedTurbo === undefined && !options.seedLeaderZero && !options.seedUnread && !options.seedLegends && !options.seedAltRepeat);
+        const persist = options.persist ?? (!options.state && options.seedTurbo === undefined && !options.seedLeaderZero && !options.seedUnread && !options.seedLegends && !options.seedAltRepeat && !options.seedLeader);
         this.persisting = persist;
         let state = options.state ?? (persist ? loadStoredBoard() : null);
         if (!state) {
@@ -178,6 +182,7 @@ export class FakeSvalboardDevice extends EventTarget {
             }
             if (options.seedLegends) seedLegends(state);
             if (options.seedAltRepeat) seedAltRepeat(state);
+            if (options.seedLeader) seedLeader(state);
             if (options.seedUnread) {
                 state.tapDance[1 * 10 + 8] = 0; // tap dance 1: term 0, stored off (an older firmware's unused slot)
                 state.tapDance[1 * 10 + 9] = 0;
@@ -198,6 +203,7 @@ export class FakeSvalboardDevice extends EventTarget {
             scrollSpeed: options.scrollSpeed ?? true,
             autoMouseLayers: options.autoMouseLayers ?? true,
             appRules: options.appRules ?? true,
+            leaderFallback: options.leaderFallback ?? true,
             leftTrackball: options.leftTrackball ?? false,
             touchpad: options.touchpad ?? false,
             modules: options.modules,

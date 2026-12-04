@@ -151,6 +151,10 @@ export function getKeyDisplayText(
 
         if (displayLabel === "KC_NO") displayLabel = "";
 
+    } else if (keyContents?.type === "leadfallback") {
+        // Leader with fallback: "Leader" on top, the fallback character inside.
+        topLabel = "Leader";
+        displayLabel = keyContents.str || "";
     } else if (keyContents?.type === "tapdance") {
         displayLabel = keyContents.tdid?.toString() || "";
     } else if (keyContents?.type === "macro") {

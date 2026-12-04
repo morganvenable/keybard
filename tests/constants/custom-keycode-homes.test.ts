@@ -47,6 +47,11 @@ describe('custom keycode placement', () => {
         expect(customKeycodesAt([fake('SV_SOMETHING_NEW')], 'mouse')).toEqual([]);
     });
 
+    it('puts Leader with fallback next to Leader, never in the Svalboard group', () => {
+        expect(customKeycodeHome('SV_LEAD_FALLBACK')).toBe('leader');
+        expect(customKeycodesAt([fake('SV_LEAD_FALLBACK')], 'svalboard')).toEqual([]);
+    });
+
     it('ignores keys that are not SV_ keys', () => {
         expect(customKeycodesAt([fake('OTHER_KEY')], 'svalboard')).toEqual([]);
     });
@@ -54,7 +59,7 @@ describe('custom keycode placement', () => {
     it('places every built-in key in exactly one group, and none in Mouse Keys', () => {
         const all = SVALBOARD_VIAL_CUSTOM_KEYCODES as unknown as { name: string; shortName: string; title: string }[];
         expect(customKeycodesAt(all, 'mouse')).toEqual([]);
-        const total = (['mouse', 'pointing', 'board', 'svalboard', 'hidden'] as const)
+        const total = (['mouse', 'pointing', 'board', 'svalboard', 'leader', 'hidden'] as const)
             .map(h => all.filter(k => customKeycodeHome(k.name) === h).length)
             .reduce((a, b) => a + b, 0);
         expect(total).toBe(all.length);

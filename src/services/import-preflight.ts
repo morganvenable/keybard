@@ -1,4 +1,5 @@
-import type { KeyboardInfo } from '../types/keyboard.types';
+import { LeaderOptions, type KeyboardInfo } from '../types/keyboard.types';
+import { hasLeaderFallback, leaderHasSequence } from '../constants/leader-fallback';
 import { customValueService } from './custom-value.service';
 import { MacroService } from './macro.service';
 import { LabelService, validateLabelText } from './label.service';
@@ -130,6 +131,19 @@ export function prepareImport(file: KeyboardInfo, current?: KeyboardInfo): Impor
         if (!incoming) continue;
         if (incoming.length > (current[count] ?? 0)) errors.push(`The file has ${incoming.length} ${TABLE_NAMES[field]}; this keyboard holds ${current[count] ?? 0}.`);
         (next as any)[field] = Array.from({ length: Math.max(current[field]?.length ?? 0, incoming.length) }, (_, index) => incoming[index] ?? current[field]?.[index]);
+    }
+    // The Leader fallback (an enabled entry with no sequence): one per board, and
+    // only on firmware that has it; older firmware would make plain Leader type it.
+    if (next.leaders) {
+        const supported = hasLeaderFallback(current.feature_flags5);
+        let kept = false, dropped = false;
+        next.leaders = next.leaders.map((entry) => {
+            if (!entry || !(entry.options & LeaderOptions.ENABLED) || leaderHasSequence(entry) || !entry.output || entry.output === 'KC_NO') return entry;
+            if (supported && !kept) { kept = true; return entry; }
+            dropped = true;
+            return { ...entry, options: entry.options & ~LeaderOptions.ENABLED };
+        });
+        if (dropped && !supported) unavailable.push('Leader fallback');
     }
     if (file.macros?.some(macro => macro.actions.some(action => action[0] === 'text' && /[^\x20-\x7e]/.test(String(action[1]))))) {
         errors.push('Macro text contains non-ASCII or control characters. The backup preserves them, but this firmware cannot reliably type them. Edit those macros before importing.');
