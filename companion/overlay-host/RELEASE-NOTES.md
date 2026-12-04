@@ -14,7 +14,7 @@ This release is a portable ZIP for 64-bit Windows 10 and 11, not a signed instal
 Goes with Svalboard firmware x4.6.9, and bundles the Keybard that next.keybard.svalboard.com now runs:
 
 - **App Layers:** add rules for programs and websites under App Layers, on the left. Keybard Overlay tells the keyboard which one is in front, on Windows and on the Linux test build, where website rules work in Firefox and Chrome-based browsers.
-- **Device Status:** Settings › About shows your keyboard's status, correct on any keyboard layout.
+- **Device Status:** see your keyboard's firmware and settings in Settings › About, and copy them for support.
 - **Imports:** a large import or restore no longer stops partway while the keyboard is saving.
 - **Sniper and Boost:** their badges stay at both trackballs while on, instead of jumping to the one you move.
 - **Reload button:** next to minimize, it brings back the overlay; the overlay also no longer goes blank after sleep.
