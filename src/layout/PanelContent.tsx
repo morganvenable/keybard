@@ -1,4 +1,6 @@
 import AltRepeatPanel from "./SecondarySidebar/Panels/AltRepeatPanel";
+import AppLayersPanel from "./SecondarySidebar/Panels/AppLayersPanel";
+import MorePanel from "./SecondarySidebar/Panels/MorePanel";
 import BasicKeyboards from "./SecondarySidebar/Panels/BasicKeyboards";
 import CombosPanel from "./SecondarySidebar/Panels/CombosPanel";
 import DynamicMenuPanel from "./SecondarySidebar/Panels/DynamicMenuPanel";
@@ -13,6 +15,7 @@ import OneShotComposerPanel from "./SecondarySidebar/Panels/OneShotComposerPanel
 import QmkKeyPanel from "./SecondarySidebar/Panels/QmkKeysPanel";
 import MousePanel from "./SecondarySidebar/Panels/MousePanel";
 import ScanLabPanel from "./SecondarySidebar/Panels/ScanLabPanel";
+import TrackballPanel from "./SecondarySidebar/Panels/TrackballPanel";
 import SettingsPanel from "./SecondarySidebar/Panels/SettingsPanel";
 import TapdancePanel from "./SecondarySidebar/Panels/TapdancePanel";
 import QuickStartPanel from "./SecondarySidebar/Panels/QuickStartPanel";
@@ -43,11 +46,14 @@ export const getPanelTitle = (panel: string | null | undefined, menus?: CustomUI
         combos: "Combos",
         overrides: "Overrides",
         altrepeat: "Alt-Repeat Keys",
+        more: "More",
         leaders: "Leader Sequences",
         layouts: "Layouts",
+        "app-layers": "App Layers",
         pointing: "Pointing Devices",
         settings: "Settings",
         scanlab: "Scan Lab",
+        trackball: "Trackball",
         quickstart: "Quick Start",
     };
 
@@ -67,11 +73,11 @@ export function PanelContent({ panel, horizontal = false, isPicker = false, tray
     const panels = {
         keyboard: BasicKeyboards, layers: LayersPanel, tapdances: TapdancePanel,
         macros: MacrosPanel, combos: CombosPanel, overrides: OverridesPanel,
-        altrepeat: AltRepeatPanel, leaders: LeadersPanel,
+        altrepeat: AltRepeatPanel, more: MorePanel, leaders: LeadersPanel,
         layouts: LayoutsPanel, pointing: PointingPanel, qmk: QmkKeyPanel,
         oneshot: OneShotComposerPanel, special: SpecialKeysPanel, mouse: MousePanel,
-        scanlab: ScanLabPanel, settings: SettingsPanel,
-        quickstart: QuickStartPanel,
+        scanlab: ScanLabPanel, trackball: TrackballPanel, settings: SettingsPanel,
+        quickstart: QuickStartPanel, "app-layers": AppLayersPanel,
     };
     if (panel === "keyboard") return <BasicKeyboards trayPortal={trayPortal} />;
     const Content = panels[panel as keyof typeof panels];

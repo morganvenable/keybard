@@ -1,4 +1,5 @@
 import { CODEMAP } from "@/constants/keygen";
+import { customKeycodeShortName } from "@/constants/custom-keycode-labels";
 import { keyService } from "@/services/key.service";
 import { KeyboardInfo } from "@/types/keyboard.types";
 
@@ -216,7 +217,7 @@ export function getKeyContents(KBINFO: KeyboardInfo, keystr: any): any {
             const custom = KBINFO.custom_keycodes[userIndex];
             return {
                 type: "user",
-                str: custom.shortName.replace(/\\n/g, "\n"),
+                str: customKeycodeShortName(custom),
                 title: custom.title,
                 top: keystr,
             };
@@ -226,7 +227,7 @@ export function getKeyContents(KBINFO: KeyboardInfo, keystr: any): any {
         return def ? { ...def, top: keystr } : def;
     }
 
-    // Handle QK_USER keys with custom keycodes (QMK/Svil range: QK_USER_0-QK_USER_31)
+    // Handle QK_USER keys with custom keycodes (QMK range: QK_USER_0-QK_USER_447)
     m = keystr.match(/^QK_USER(?:_(\d+))?$/);
     if (m) {
         const userIndex = m[1] ? parseInt(m[1], 10) : 0;
@@ -234,7 +235,7 @@ export function getKeyContents(KBINFO: KeyboardInfo, keystr: any): any {
             const custom = KBINFO.custom_keycodes[userIndex];
             return {
                 type: "user",
-                str: custom.shortName.replace(/\\n/g, "\n"),
+                str: customKeycodeShortName(custom),
                 title: custom.title,
                 top: keystr,
             };

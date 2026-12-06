@@ -15,18 +15,20 @@ const mocks = vi.hoisted(() => ({
     keyboard: { rows: 1, cols: 1, layers: 1, keymap: [[4]], name: 'Test', macros: [], macro_count: 0, settings: {} },
     queue: vi.fn(), sync: vi.fn(), commit: vi.fn(), upload: vi.fn(), download: vi.fn(),
     backups: {} as Record<string, unknown>,
+    card: 'open' as string | undefined,
 }));
 vi.mock('../../src/layout/SecondarySidebar/Panels/ClustersPanel', () => ({ default: () => <p>Hardware rows</p> }));
 vi.mock('../../src/layout/SecondarySidebar/Panels/TypingBehaviorPanel', () => ({ default: () => <p>Typing behavior rows</p> }));
-vi.mock('@/contexts/KeyboardContext', () => ({ useKeyboard: () => ({ keyboard: mocks.keyboard, setKeyboard: vi.fn(), isConnected: true, loadFromFile: vi.fn(), setIsImporting: vi.fn() }) }));
+vi.mock('@/contexts/KeyboardContext', () => ({ useKeyboard: () => ({ keyboard: mocks.keyboard, setKeyboard: vi.fn(), isConnected: true, loadFromFile: vi.fn(), setIsImporting: vi.fn(), markAsSaved: vi.fn(), getKeyboardSnapshot: () => structuredClone(mocks.keyboard) }) }));
+vi.mock('@/services/board-read', () => ({ readBoard: async () => structuredClone(mocks.keyboard) }));
 vi.mock('@/contexts/ChangesContext', () => ({ useChanges: () => ({ queue: mocks.queue, todo: {}, isInstant: mocks.instant, isSaving: false, commit: mocks.commit, setInstant: vi.fn() }) }));
 vi.mock('@/contexts/BackupContext', () => ({ useBackups: () => mocks.backups }));
 vi.mock('@/contexts/LayoutSettingsContext', () => ({ useLayoutSettings: () => ({ layoutMode: mocks.mode }) }));
 vi.mock('@/contexts/PanelsContext', () => ({ usePanels: () => ({ setActivePanel: vi.fn() }) }));
 vi.mock('@/App', () => ({ useNavigation: () => ({ navigateTo: vi.fn() }) }));
-// Backups is in the Firmware and backups card, left open in this browser.
+// Backups is its own card, left open in this browser (mocks.card).
 vi.mock('@/contexts/SettingsContext', () => ({ useSettings: () => ({
-    getSetting: (name: string) => (name === 'settings-firmware-open' ? 'open' : undefined),
+    getSetting: (name: string) => (name === 'settings-backups-open' ? mocks.card : undefined),
     updateSetting: vi.fn(), getSettingDefinition: () => undefined,
 }) }));
 vi.mock('@/services/file.service', () => ({ fileService: { uploadFile: mocks.upload, downloadSvil: vi.fn(), downloadSvilText: mocks.download } }));
@@ -53,14 +55,16 @@ const backups = (over: Record<string, unknown> = {}) => ({
     ...over,
 });
 
-// Backups is a section of the one Settings page; its list starts collapsed.
-const disclosure = () => screen.getByRole('button', { name: /^Backups, / });
-const openBackups = () => { render(<SettingsPanel />); fireEvent.click(disclosure()); };
+// Backups is a card of the one Settings page; open, it shows the list at once.
+const card = () => screen.getByRole('region', { name: 'Backups' });
+const cardToggle = () => within(screen.getByRole('heading', { level: 4, name: 'Backups' })).getByRole('button');
+const openBackups = () => { render(<SettingsPanel />); };
 const boardRegions = () => screen.getAllByRole('region').filter((r) => /^Backups of /.test(r.getAttribute('aria-label') ?? ''));
 
 beforeEach(() => {
     vi.clearAllMocks();
     mocks.instant = false;
+    mocks.card = 'open';
     mocks.backups = backups();
     mocks.upload.mockResolvedValue({ ...mocks.keyboard, keymap: [[5]] });
 });
@@ -75,7 +79,7 @@ describe('Settings > Backups', () => {
         const rows = within(groups[0]).getAllByTestId('backup-row');
         expect(rows[0]).toHaveTextContent('3 keys, 1 macro');
         expect(rows[0]).toHaveTextContent('Unsent (4)');
-        expect(rows[1]).toHaveTextContent('Connected');
+        expect(rows[1]).toHaveTextContent('Saved when the keyboard connected');
         expect(rows[1]).not.toHaveTextContent('Unsent');
     });
 
@@ -125,7 +129,7 @@ describe('Settings > Backups', () => {
         expect(screen.queryByRole('button', { name: 'Resume backups' })).toBeNull();
     });
 
-    it('pins Before <release> and manual backups at the top of a board, labelled, beyond the row limit', () => {
+    it('pins before-update and by-hand backups at the top of a board, labelled, beyond the row limit', () => {
         const many = Array.from({ length: 10 }, (_, i) => snap({ id: `e${i}`, boardKey: 'sval:BBBB', boardName: 'Travel', savedAt: now - 10_000 - i }));
         mocks.backups = backups({ snapshots: [
             ...many,
@@ -134,10 +138,13 @@ describe('Settings > Backups', () => {
         ] });
         openBackups();
         const rows = within(boardRegions()[0]).getAllByTestId('backup-row');
-        expect(rows[0]).toHaveTextContent('Backed up');
-        expect(rows[1]).toHaveTextContent('Before x4');
+        expect(rows[0]).toHaveTextContent('Saved by hand');
+        // Named by why it was saved; the firmware it was saved from is a muted detail.
+        expect(rows[1]).toHaveTextContent('Saved before a firmware update');
+        expect(rows[1]).toHaveTextContent('saved from v3 firmware');
+        expect(rows[1]).not.toHaveTextContent('x4');
         expect(rows[0]).toHaveAttribute('data-pinned', 'true');
-        expect(rows[2]).toHaveTextContent('Edited');
+        expect(rows[2]).toHaveTextContent('Saved after a change');
         expect(rows).toHaveLength(2 + 8); // the pins, then the usual eight
         expect(screen.getByRole('button', { name: 'Show all (10)' })).toBeVisible();
     });
@@ -151,41 +158,42 @@ describe('Settings > Backups', () => {
         expect(await screen.findByText(/^Saved Today/)).toBeVisible();
     });
 
-    it('starts collapsed, with the count and newest backup in its header and Back up now in reach', () => {
-        render(<SettingsPanel />);
-        expect(disclosure()).toHaveAttribute('aria-expanded', 'false');
-        expect(disclosure()).toHaveAccessibleName(/^Backups, 3 backups, latest Today /);
-        expect(screen.queryAllByTestId('backup-row')).toHaveLength(0);
-        expect(screen.queryByRole('button', { name: 'Choose backup folder' })).toBeNull();
-        expect(screen.getByRole('button', { name: 'Back up now' })).toBeVisible();
-        fireEvent.click(disclosure());
-        expect(disclosure()).toHaveAttribute('aria-expanded', 'true');
-        expect(screen.getAllByTestId('backup-row')).toHaveLength(3);
+    it('shows the automatic backups, the count and newest, Back up now and the list, with no second disclosure', () => {
+        openBackups();
+        const status = within(card()).getByTestId('backups-status');
+        expect(status).toHaveTextContent('Automatic backups');
+        expect(status).toHaveTextContent('before a firmware update');
+        expect(within(card()).getByTestId('backups-summary')).toHaveTextContent(/^3 backups, latest Today /);
+        expect(within(card()).getByRole('button', { name: 'Back up now' })).toBeVisible();
+        expect(within(card()).getByRole('button', { name: 'Choose backup folder' })).toBeVisible();
+        expect(within(card()).getAllByTestId('backup-row')).toHaveLength(3);
+        expect(within(card()).queryAllByRole('button', { expanded: false })).toHaveLength(0);
     });
 
-    it('starts collapsed again the next time Settings opens', () => {
-        const view = render(<SettingsPanel />);
-        fireEvent.click(disclosure());
-        view.unmount();
+    it('collapses with its card', () => {
+        mocks.card = 'collapsed';
         render(<SettingsPanel />);
-        expect(disclosure()).toHaveAttribute('aria-expanded', 'false');
+        expect(cardToggle()).toHaveAttribute('aria-expanded', 'false');
+        expect(screen.queryAllByTestId('backup-row')).toHaveLength(0);
+        fireEvent.click(cardToggle());
+        expect(screen.getAllByTestId('backup-row')).toHaveLength(3);
     });
 
     it('says when there are no backups yet', () => {
         mocks.backups = backups({ snapshots: [] });
-        render(<SettingsPanel />);
-        expect(disclosure()).toHaveAccessibleName('Backups, No backups yet');
+        openBackups();
+        expect(within(card()).getByTestId('backups-summary')).toHaveTextContent('No backups yet');
     });
 
     it('opens for a search that finds it, and collapses when the search clears', () => {
+        mocks.card = 'collapsed';
         render(<SettingsPanel />);
         const search = screen.getByRole('textbox', { name: 'Search settings' });
         fireEvent.change(search, { target: { value: 'restore' } });
-        expect(disclosure()).toHaveAttribute('aria-expanded', 'true');
         expect(screen.getAllByTestId('backup-row')).toHaveLength(3);
         fireEvent.keyDown(search, { key: 'Escape' });
         expect(search).toHaveValue('');
-        expect(disclosure()).toHaveAttribute('aria-expanded', 'false');
+        expect(screen.queryAllByTestId('backup-row')).toHaveLength(0);
     });
 
     it('offers Back up now only with a board connected', () => {

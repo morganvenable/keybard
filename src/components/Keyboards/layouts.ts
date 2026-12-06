@@ -3,6 +3,15 @@ export interface LayoutDefinition {
     value: string;
     default: string[];
     shift: string[];
+    /**
+     * What AltGr types with each key, in the same rows and places as `default`, "{none}"
+     * where it types nothing printable. Optional: only layouts with a verified AltGr level.
+     * `shift` uses "{none}" the same way, where Shift types nothing (French Shift+²).
+     * Dead keys (AltGr+4 "~" on Spanish, AltGr+e "~" and AltGr+è "`" on French) are left out:
+     * they type nothing until the next key. Source: the Windows layout tables (KBDGR.DLL
+     * and its siblings), read with ToUnicodeEx at Ctrl+Alt on this machine, row by row.
+     */
+    altgr?: string[];
 }
 
 export const LAYOUTS: Record<string, LayoutDefinition> = {
@@ -46,6 +55,35 @@ export const LAYOUTS: Record<string, LayoutDefinition> = {
             "{controlleft} {altleft} {metaleft} {space} {metaright} {altright} {controlright}",
         ]
     },
+    us_intl: {
+        label: "English (US-International)",
+        value: "us_intl",
+        // Base and Shift type what US types; ` ' ~ ^ " are dead keys there, shown by their own character.
+        default: [
+            "{escape} {f1} {f2} {f3} {f4} {f5} {f6} {f7} {f8} {f9} {f10} {f11} {f12}",
+            "` 1 2 3 4 5 6 7 8 9 0 - = {backspace}",
+            "{tab} q w e r t y u i o p [ ] \\",
+            "{capslock} a s d f g h j k l ; ' {enter}",
+            "{shiftleft} z x c v b n m , . / {shiftright}",
+            "{controlleft} {altleft} {metaleft} {space} {metaright} {altright} {controlright}",
+        ],
+        shift: [
+            "{escape} {f1} {f2} {f3} {f4} {f5} {f6} {f7} {f8} {f9} {f10} {f11} {f12}",
+            "~ ! @ # $ % ^ & * ( ) _ + {backspace}",
+            "{tab} Q W E R T Y U I O P { } |",
+            '{capslock} A S D F G H J K L : " {enter}',
+            "{shiftleft} Z X C V B N M < > ? {shiftright}",
+            "{controlleft} {altleft} {metaleft} {space} {metaright} {altright} {controlright}",
+        ],
+        altgr: [
+            "",
+            "{none} ¡ ² ³ ¤ € ¼ ½ ¾ ‘ ’ ¥ × {none}",
+            "{none} ä å é ® þ ü ú í ó ö « » ¬",
+            "{none} á ß ð {none} {none} {none} {none} {none} ø ¶ ´ {none}",
+            "{none} æ {none} © {none} {none} ñ µ ç {none} ¿ {none}",
+            "",
+        ]
+    },
     german: {
         label: "German",
         value: "german",
@@ -64,6 +102,14 @@ export const LAYOUTS: Record<string, LayoutDefinition> = {
             "{capslock} A S D F G H J K L Ö Ä ' {enter}",
             "{shiftleft} > Y X C V B N M ; : _ {shiftright}",
             "{controlleft} {altleft} {metaleft} {space} {metaright} {altright} {controlright}",
+        ],
+        altgr: [
+            "",
+            "{none} {none} ² ³ {none} {none} {none} { [ ] } \\ {none} {none}",
+            "{none} @ {none} € {none} {none} {none} {none} {none} {none} {none} {none} ~",
+            "{none} {none} {none} {none} {none} {none} {none} {none} {none} {none} {none} {none} {none} {none}",
+            "{none} | {none} {none} {none} {none} {none} {none} µ {none} {none} {none} {none}",
+            "",
         ]
     },
     french: {
@@ -79,11 +125,19 @@ export const LAYOUTS: Record<string, LayoutDefinition> = {
         ],
         shift: [
             "{escape} {f1} {f2} {f3} {f4} {f5} {f6} {f7} {f8} {f9} {f10} {f11} {f12}",
-            "³ 1 2 3 4 5 6 7 8 9 0 ° + {backspace}",
+            "{none} 1 2 3 4 5 6 7 8 9 0 ° + {backspace}",
             "{tab} A Z E R T Y U I O P ¨ £",
             "{capslock} Q S D F G H J K L M % µ {enter}",
             "{shiftleft} > W X C V B N ? . / § {shiftright}",
             "{controlleft} {altleft} {metaleft} {space} {metaright} {altright} {controlright}",
+        ],
+        altgr: [
+            "",
+            "{none} {none} {none} # { [ | {none} \\ ^ @ ] } {none}",
+            "{none} {none} {none} € {none} {none} {none} {none} {none} {none} {none} {none} ¤",
+            "{none} {none} {none} {none} {none} {none} {none} {none} {none} {none} {none} {none} {none} {none}",
+            "{none} {none} {none} {none} {none} {none} {none} {none} {none} {none} {none} {none} {none}",
+            "",
         ]
     },
     spanish: {
@@ -104,6 +158,14 @@ export const LAYOUTS: Record<string, LayoutDefinition> = {
             "{capslock} A S D F G H J K L Ñ ¨ Ç {enter}",
             "{shiftleft} > Z X C V B N M ; : _ {shiftright}",
             "{controlleft} {altleft} {metaleft} {space} {metaright} {altright} {controlright}",
+        ],
+        altgr: [
+            "",
+            "\\ | @ # {none} € ¬ {none} {none} {none} {none} {none} {none} {none}",
+            "{none} {none} {none} € {none} {none} {none} {none} {none} {none} {none} [ ]",
+            "{none} {none} {none} {none} {none} {none} {none} {none} {none} {none} {none} { } {none}",
+            "{none} {none} {none} {none} {none} {none} {none} {none} {none} {none} {none} {none} {none}",
+            "",
         ]
     },
     italian: {
@@ -124,6 +186,14 @@ export const LAYOUTS: Record<string, LayoutDefinition> = {
             "{capslock} A S D F G H J K L ç ° § {enter}",
             "{shiftleft} > Z X C V B N M ; : _ {shiftright}",
             "{controlleft} {altleft} {metaleft} {space} {metaright} {altright} {controlright}",
+        ],
+        altgr: [
+            "",
+            "{none} {none} {none} {none} {none} € {none} {none} {none} {none} {none} {none} {none} {none}",
+            "{none} {none} {none} € {none} {none} {none} {none} {none} {none} {none} [ ]",
+            "{none} {none} {none} {none} {none} {none} {none} {none} {none} {none} @ # {none} {none}",
+            "{none} {none} {none} {none} {none} {none} {none} {none} {none} {none} {none} {none} {none}",
+            "",
         ]
     },
     br: {
@@ -144,6 +214,14 @@ export const LAYOUTS: Record<string, LayoutDefinition> = {
             "{capslock} A S D F G H J K L Ç ^ } {enter}",
             "{shiftleft} | Z X C V B N M < > : ? {shiftright}",
             "{controlleft} {altleft} {metaleft} {space} {metaright} {altright} {controlright}",
+        ],
+        altgr: [
+            "",
+            "{none} ¹ ² ³ £ ¢ ¬ {none} {none} {none} {none} {none} § {none}",
+            "{none} / ? ° {none} {none} {none} {none} {none} {none} {none} {none} ª",
+            "{none} {none} {none} {none} {none} {none} {none} {none} {none} {none} {none} {none} º {none}",
+            "{none} {none} {none} {none} ₢ {none} {none} {none} {none} {none} {none} {none} ° {none}",
+            "",
         ]
     },
     danish: {
@@ -164,6 +242,14 @@ export const LAYOUTS: Record<string, LayoutDefinition> = {
             "{capslock} A S D F G H J K L Æ Ø * {enter}",
             "{shiftleft} > Z X C V B N M ; : _ {shiftright}",
             "{controlleft} {altleft} {metaleft} {space} {metaright} {altright} {controlright}",
+        ],
+        altgr: [
+            "",
+            "{none} {none} @ £ $ € {none} { [ ] } {none} | {none}",
+            "{none} {none} {none} € {none} {none} {none} {none} {none} {none} {none} {none} {none}",
+            "{none} {none} {none} {none} {none} {none} {none} {none} {none} {none} {none} {none} {none} {none}",
+            "{none} \\ {none} {none} {none} {none} {none} {none} µ {none} {none} {none} {none}",
+            "",
         ]
     },
     swiss: {
@@ -184,6 +270,14 @@ export const LAYOUTS: Record<string, LayoutDefinition> = {
             "{capslock} A S D F G H J K L é à £ {enter}",
             "{shiftleft} > Y X C V B N M ; : _ {shiftright}",
             "{controlleft} {altleft} {metaleft} {space} {metaright} {altright} {controlright}",
+        ],
+        altgr: [
+            "",
+            "{none} ¦ @ # ° § ¬ | ¢ {none} {none} {none} {none} {none}",
+            "{none} {none} {none} € {none} {none} {none} {none} {none} {none} {none} [ ]",
+            "{none} {none} {none} {none} {none} {none} {none} {none} {none} {none} {none} { } {none}",
+            "{none} \\ {none} {none} {none} {none} {none} {none} {none} {none} {none} {none} {none}",
+            "",
         ]
     },
     // Aliases / Placeholders for others to prevent empty rendering
@@ -349,7 +443,8 @@ export const LAYOUT_KEY_MAPS: Record<string, Record<string, string>> = {
         "+": "KC_RBRACKET", "*": "KC_RBRACKET",
         "ö": "KC_SCOLON", "Ö": "KC_SCOLON",
         "ä": "KC_QUOTE", "Ä": "KC_QUOTE",
-        "#": "KC_NUHS", "'": "KC_NUHS"
+        "#": "KC_NONUS_HASH", "'": "KC_NONUS_HASH",
+        "-": "KC_SLASH", "_": "KC_SLASH"
     },
     french: {
         "a": "KC_Q", "A": "KC_Q", "q": "KC_A", "Q": "KC_A",
@@ -361,8 +456,8 @@ export const LAYOUT_KEY_MAPS: Record<string, Record<string, string>> = {
         "°": "KC_MINUS"
     },
     uk: {
-        "\"": "KC_2", "@": "KC_QUOTE", "£": "KC_3", "~": "KC_NUHS", "\\": "KC_NONUS_BSLASH", "|": "KC_NONUS_BSLASH",
-        "#": "KC_NUHS", "¬": "KC_GRAVE", "!": "KC_1",
+        "\"": "KC_2", "@": "KC_QUOTE", "£": "KC_3", "~": "KC_NONUS_HASH", "\\": "KC_NONUS_BSLASH", "|": "KC_NONUS_BSLASH",
+        "#": "KC_NONUS_HASH", "¬": "KC_GRAVE", "!": "KC_1",
         "$": "KC_4", "%": "KC_5", "^": "KC_6", "&": "KC_7", "*": "KC_8", "(": "KC_9", ")": "KC_0",
         "_": "KC_MINUS", "+": "KC_EQUAL",
         "{": "KC_LBRACKET", "}": "KC_RBRACKET",
@@ -379,7 +474,8 @@ export const LAYOUT_KEY_MAPS: Record<string, Record<string, string>> = {
         ",": "KC_COMMA", ";": "KC_COMMA",
         "<": "KC_NONUS_BSLASH", ">": "KC_NONUS_BSLASH",
         "!": "KC_1", "\"": "KC_2", "·": "KC_3", "$": "KC_4", "%": "KC_5", "&": "KC_6", "/": "KC_7", "(": "KC_8", ")": "KC_9", "=": "KC_0",
-        "ª": "KC_GRAVE", "º": "KC_GRAVE"
+        "ª": "KC_GRAVE", "º": "KC_GRAVE",
+        "`": "KC_LBRACKET", "´": "KC_QUOTE"
     },
     danish: {
         "+": "KC_MINUS", "´": "KC_EQUAL",
@@ -502,6 +598,21 @@ export const getLabelForKeycode = (keycode: string, layoutId: string): string | 
         return null;
     };
 
+    // A key is its position: find the position whose unshifted token is this keycode and read the
+    // legend there, from the shift row when shifted. (Matching the shown characters by their US
+    // names picks the wrong key wherever a layout moves a character: German Shift+KC_COMMA is ";".)
+    for (let r = 0; r < layout.default.length; r++) {
+        const defaults = layout.default[r].split(" ");
+        const shifts = (layout.shift[r] ?? "").split(" ");
+        for (let i = 0; i < defaults.length; i++) {
+            const token = defaults[i];
+            if (!token || keycodeForToken(layoutId, token) !== targetKeycode) continue;
+            // "{none}": Shift types nothing there (French Shift+²); the key keeps its own legend.
+            const shown = isShifted && shifts[i] && shifts[i] !== "{none}" ? shifts[i] : token;
+            return KEY_DISPLAY_OVERRIDES[shown] || shown.replace("{", "").replace("}", "");
+        }
+    }
+
     // Try primary rows matching shift state
     let label = searchInRows(primaryRows);
     if (label) return label;
@@ -526,3 +637,19 @@ export const getLabelForKeycode = (keycode: string, layoutId: string): string | 
     // Let's safe fallback just in case.
     return searchInRows(secondaryRows);
 };
+
+/**
+ * The keycode a picker token names on this OS layout: the layout's own map (German "z" is KC_Y,
+ * the key that types z), else the US name. A key's keycode is looked up from its unshifted token
+ * (its position), never from the shifted character it shows.
+ */
+export function keycodeForToken(layoutId: string, token: string): string {
+    const map = LAYOUT_KEY_MAPS[layoutId] || {};
+    return map[token] || map[token.toLowerCase()] || BUTTON_TO_KEYCODE_MAP[token] || BUTTON_TO_KEYCODE_MAP[token.toLowerCase()] || token;
+}
+
+// Layouts that reuse another layout's rows reuse its key map too, so each token names the keycode of its position.
+LAYOUT_KEY_MAPS.fr_mac = LAYOUT_KEY_MAPS.french;
+LAYOUT_KEY_MAPS.es_latam = LAYOUT_KEY_MAPS.spanish;
+LAYOUT_KEY_MAPS.ukrainian = LAYOUT_KEY_MAPS.russian;
+LAYOUT_KEY_MAPS.pt = LAYOUT_KEY_MAPS.br;

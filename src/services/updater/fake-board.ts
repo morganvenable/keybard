@@ -13,11 +13,11 @@ import {
     INFO_FLAG_16MIB, INFO_FLAG_NO_CHORD, INFO_FLAG_OTHER_DIFFERS, INFO_FLAG_RELEASE, INFO_FLAG_WRITES_FAILING,
     MANIFEST_BYTES, MANIFEST_FLAG_DIAGNOSTIC, MANIFEST_PIECE_MAX, Op, Presence, RelayPhase, SETTINGS_RESET_MAGIC,
     STATE_NO_ANSWER, STATUS2_APPROVAL_HELD, STATUS2_PRE_APPROVED, STATUS_FLAG_BOUND, STATUS_FLAG_CHORD_MADE, State,
-    Status, encodeArm, encodeInfo0, encodeInfo1, encodeRelay, encodeStatus, hex, le24, makeRsp, otherHand, u16, u24,
+    BEGIN_BLOCK_ERASE, BEGIN_REUSE, UPLOAD_BLOCK_ERASE, UPLOAD_CHUNK_WINDOW, UPLOAD_REUSE_STAGED, Status, encodeArm, encodeInfo0, encodeInfo1, encodeRelay, encodeStatus, hex, le24, makeRsp, otherHand, u16, u24,
     u32, type Hand, type UpdaterReply,
 } from "./protocol";
 import { findBuildInfo, imageCrc, parseManifest, sha512, type SvupManifest } from "./svup";
-import { ClientRejectedError, DisconnectedError, type Clock, type UpdaterTransport } from "./transport";
+import { ClientRejectedError, DisconnectedError, ReplyTimeoutError, type Clock, type UpdaterRequest, type UpdaterTransport } from "./transport";
 
 export interface FakeHalfConfig {
     fwVersion: number;
@@ -36,6 +36,8 @@ export interface FakeHalfConfig {
     writesFailing?: boolean;
     /** SETTINGS_RESET mode 1 (D44): false for a protocol 4 build from before it. */
     blankWipe?: boolean;
+    /** Faster uploads (INFO rsp[26]): the CHUNK window and BEGIN reuse. False: a build from before them. */
+    fastUpload?: boolean;
 }
 
 export type FaultPoint = "other-send" | "relay" | "subside" | "self-send" | "self-commit";
@@ -50,9 +52,27 @@ export type Fault =
     | { kind: "relay-fail" }
     | { kind: "latched-error" }
     | { kind: "no-return" }
+    /** The half with USB refuses its COMMIT when it comes to write (a DMA channel busy): ERROR, old firmware. */
+    | { kind: "commit-refused" }
+    /** The half with USB takes its COMMIT, but the reply never reaches the host. */
+    | { kind: "commit-reply-lost" }
+    /**
+     * After the half with USB boots (and when the mock starts), its two INFO pages answer each other's request
+     * (a late reply to a timed-out request, taken by the next one): twice, page 1 for page 0.
+     */
+    | { kind: "info-crossed" }
     | { kind: "other-no-return" }
     | { kind: "expire-client"; afterOps: number }
-    | { kind: "renew-every"; ms: number };
+    /** The CHUNK at this offset never reaches the board, once: no reply, the CHUNKs after it OUT_OF_ORDER. */
+    | { kind: "chunk-lost"; at: number }
+    /** The CHUNK at this offset arrives with a byte changed, once: the board stages it, END's SHA-512 refuses it. */
+    | { kind: "chunk-corrupt"; at: number }
+    | { kind: "renew-every"; ms: number }
+    /**
+     * A block erase that holds the board past the host's reply timeout: while a session erases,
+     * this many STATUS requests get no reply (counted down as they happen).
+     */
+    | { kind: "erase-stall"; replies: number };
 
 export interface FakeTiming {
     eraseMsPerSector: number;
@@ -62,8 +82,19 @@ export interface FakeTiming {
     relayVerifyMs: number;
     subsideHoldMs: number;
     commitDelayMs: number;
+    /**
+     * After the half with USB took COMMIT: how long its old firmware keeps running (and
+     * answering) before it starts writing the image. The firmware's own delay is 100 ms.
+     */
+    usbCommitStartMs: number;
+    /** Writing the image: the half with USB stays enumerated but answers nothing. */
     commitCopyMs: number;
+    /** From the half with USB going away to its USB being back. */
     rebootMs: number;
+    /** Enumerated after a boot, but INFO and the rest don't answer yet. */
+    bootQuietMs: number;
+    /** After the half with USB boots, the split link reports no other half (presence NONE) this long. */
+    linkAfterBootMs: number;
     otherRebootMs: number;
     sessionTimeoutMs: number;
     chordWindowMs: number;
@@ -73,17 +104,25 @@ export interface FakeTiming {
     clientTtlMs: number;
 }
 
+/**
+ * Timing as measured on the mule (protocol 4, x4): the relay of a 120 KB image about 15 s,
+ * the other half back about 5 s after its COMMIT, the half with USB back about 4 s after
+ * it goes away, and presence MATCH about 6 s after that. slowTiming doubles every wait.
+ */
 export const DEFAULT_TIMING: FakeTiming = {
     eraseMsPerSector: 50,
     verifyMs: 485,
     relayEraseMs: 1600,
-    relayBytesPerMs: 11,
+    relayBytesPerMs: 9,
     relayVerifyMs: 500,
     subsideHoldMs: 4500,
     commitDelayMs: 100,
-    commitCopyMs: 1500,
-    rebootMs: 2500,
-    otherRebootMs: 3000,
+    usbCommitStartMs: 100,
+    commitCopyMs: 2000,
+    rebootMs: 4000,
+    bootQuietMs: 1500,
+    linkAfterBootMs: 6000,
+    otherRebootMs: 5000,
     sessionTimeoutMs: 30_000,
     chordWindowMs: 30_000,
     heldWindowMs: 120_000,
@@ -91,6 +130,17 @@ export const DEFAULT_TIMING: FakeTiming = {
     clientRenewMs: 50_000,
     clientTtlMs: 120_000,
 };
+
+/** The worst case: every wait of the mule's timing twice as long. */
+export function slowTiming(base: FakeTiming = DEFAULT_TIMING): FakeTiming {
+    const slow = { ...base };
+    for (const k of ["verifyMs", "relayEraseMs", "relayVerifyMs", "commitCopyMs", "rebootMs", "bootQuietMs", "linkAfterBootMs", "otherRebootMs"] as const) slow[k] = base[k] * 2;
+    slow.relayBytesPerMs = base.relayBytesPerMs / 2;
+    return slow;
+}
+
+/** The board as it was before the mule's timing: quick restarts, no quiet time. Only for tests that need it. */
+export const FAST_TIMING: Partial<FakeTiming> = { relayBytesPerMs: 11, commitCopyMs: 1500, rebootMs: 2500, bootQuietMs: 0, linkAfterBootMs: 0, otherRebootMs: 3000 };
 
 export interface FakeBoardOptions {
     usbHand: Hand;
@@ -177,6 +227,7 @@ const fill = (c: FakeHalfConfig): Required<FakeHalfConfig> => ({
     flash16MiB: true,
     writesFailing: false,
     blankWipe: true,
+    fastUpload: false,
     ...c,
 });
 
@@ -191,6 +242,9 @@ export class FakeSvalboard implements UpdaterTransport {
     readonly boardName: string;
 
     private isConnected = true;
+    /** When the half with USB last booted (its quiet time and the link wait start there). */
+    private usbBootAt = Number.NEGATIVE_INFINITY;
+    private crossed = 0;
     private session: Session | null = null;
     private latched: { error: number } | null = null;
     private lastError = 0;
@@ -218,6 +272,12 @@ export class FakeSvalboard implements UpdaterTransport {
     chordsMade = 0;
     /** Restarts of the half with USB. */
     usbReboots = 0;
+    /** requestMany calls (bursts of CHUNKs). */
+    bursts = 0;
+    /** BEGINs that asked for block erases. */
+    blockErases = 0;
+    /** The image the half with USB last verified in its slot (BEGIN reuse): RAM, gone with a restart. */
+    private kept: { manifest: string; image: Uint8Array } | null = null;
 
     constructor(o: FakeBoardOptions) {
         this.clock = o.clock;
@@ -326,9 +386,60 @@ export class FakeSvalboard implements UpdaterTransport {
         this.isConnected = true;
     }
 
+    /**
+     * A person installed a release on one half by hand (RPI-RP2 and a .uf2): it boots the
+     * new image, which resets its settings. The demo and the tests stand in for that with this.
+     */
+    flashByHand(hand: Hand, release: { fwVersion: number; tag: string; protocol?: number; imageId?: string }) {
+        const h = this.halves[hand];
+        h.cfg = { ...h.cfg, fwVersion: release.fwVersion, tag: release.tag, protocol: release.protocol ?? 4, imageId: release.imageId ?? `${release.tag}-${release.fwVersion}-${hand}` };
+        this.session = null;
+        this.held = null;
+        this.latched = null;
+        this.boot(h);
+    }
+
+    /** A half stops answering over the split cable, as firmware without the updater doesn't. */
+    setAnswering(hand: Hand, answering: boolean) {
+        this.halves[hand].alive = answering;
+        this.halves[hand].backAt = null;
+    }
+
+    /** The other half is up and the split link reports it (a while after the half with USB boots). */
+    linkUp(): boolean {
+        return this.other().alive && this.clock.now() >= this.usbBootAt + this.timing.linkAfterBootMs;
+    }
+
+    /** Connected and answering: not writing its image, not just booted. */
+    answering(): boolean {
+        return this.connected() && !this.silent();
+    }
+
+    /** The half with USB is writing its image, or just booted: enumerated, silent. */
+    private silent(): boolean {
+        const now = this.clock.now();
+        const s = this.session;
+        if (s && s.state === State.COMMITTING && s.hand === this.usbHand && now >= s.commitAt + this.timing.usbCommitStartMs) return true;
+        return now < this.usbBootAt + this.timing.bootQuietMs;
+    }
+
     async request(op: number, hand: number, args: ArrayLike<number> = []): Promise<UpdaterReply> {
         this.tick();
         if (!this.isConnected) throw new DisconnectedError();
+        if (this.silent()) {
+            // No reply: the transport gives up after its timeout.
+            await this.clock.sleep(1000);
+            this.tick();
+            if (!this.isConnected) throw new DisconnectedError();
+            throw new ReplyTimeoutError(op);
+        }
+        const stall = op === Op.STATUS && this.session?.state === State.ERASING ? this.fault("erase-stall") : undefined;
+        if (stall && stall.replies > 0) {
+            stall.replies--;
+            this.session!.beginAt += 1000; // the erase is held as long as the request
+            await this.clock.sleep(1000);
+            throw new ReplyTimeoutError(op);
+        }
         const a = Uint8Array.from(args);
         this.opCount++;
         const expire = this.fault("expire-client");
@@ -336,11 +447,46 @@ export class FakeSvalboard implements UpdaterTransport {
         const client = this.ourClient;
         const expiry = this.liveClients.get(client);
         if (expiry === undefined || this.clock.now() > expiry) throw new ClientRejectedError(1);
-        const rsp = await this.handle(op, hand, a, client);
+        let rsp = await this.handle(op, hand, a, client);
+        if (op === Op.INFO && hand === HAND_SELF && a[0] === 0 && this.has("info-crossed") && this.crossed < 2) {
+            this.crossed++;
+            rsp = await this.handle(op, hand, Uint8Array.of(1), client);
+        }
         this.requests.push({ op, hand, at: this.clock.now(), status: rsp[0] });
+        if (op === Op.COMMIT && this.has("commit-reply-lost") && this.session?.state === State.COMMITTING && this.session.hand === this.usbHand) {
+            await this.clock.sleep(1000);
+            throw new ReplyTimeoutError(op);
+        }
         if (this.session && this.session.client === client && ACTIVE.has(this.session.state)) this.session.lastOpAt = this.clock.now();
         this.faultsAfter(op);
         return { status: rsp[0], rsp };
+    }
+
+    /** A burst of requests (a board with the CHUNK window); refused for a board without it. */
+    async requestMany(requests: UpdaterRequest[], inFlight = requests.length): Promise<UpdaterReply[]> {
+        if (!this.usb().cfg.fastUpload) throw new Error("burst sent to a board that doesn't take a CHUNK window");
+        if (inFlight > 16) throw new Error(`${inFlight} CHUNKs in flight, more than the board's window of 16`);
+        this.bursts++;
+        const replies: UpdaterReply[] = [];
+        let missing = false;
+        for (const r of requests) {
+            const lost = r.op === Op.CHUNK ? this.takeChunkFault("chunk-lost", u24(Uint8Array.from(r.args), 0)) : false;
+            if (lost) { missing = true; continue; }
+            replies.push(await this.request(r.op, r.hand, r.args));
+        }
+        if (missing) {
+            // The host waits for the missing reply until its timeout.
+            await this.clock.sleep(1000);
+            throw new ReplyTimeoutError(Op.CHUNK);
+        }
+        return replies;
+    }
+
+    private takeChunkFault(kind: "chunk-lost" | "chunk-corrupt", off: number): boolean {
+        const i = this.faults.findIndex((f) => f.kind === kind && f.at === off);
+        if (i < 0) return false;
+        this.faults.splice(i, 1);
+        return true;
     }
 
     private faultsAfter(op: number) {
@@ -393,6 +539,7 @@ export class FakeSvalboard implements UpdaterTransport {
             // The half with USB checks either image; the other half checks its own again (the relay).
             if (s.devImage && (this.usb().cfg.release || (s.hand !== this.usbHand && this.other().cfg.release))) return this.fail(Status.BAD_IMAGE);
             s.state = State.VERIFIED;
+            this.kept = { manifest: hex(s.manifest), image: s.image.slice() };
         }
         if (s.state === State.RELAYING) {
             const t = now - s.relayAt;
@@ -414,8 +561,12 @@ export class FakeSvalboard implements UpdaterTransport {
                 if (this.has("held-lapse")) this.held = null;
             }
         }
-        if (s.state === State.COMMITTING && s.hand === this.usbHand && now >= s.commitAt + this.timing.commitDelayMs) {
+        if (s.state === State.COMMITTING && s.hand === this.usbHand && now >= s.commitAt + this.timing.usbCommitStartMs) {
             const usb = this.usb();
+            if (this.has("commit-refused")) {
+                this.fail(Status.BUSY);
+                return;
+            }
             if (this.fault("unplug")?.at === "self-commit" || this.has("no-return")) {
                 // Power lost mid-copy: BOOTSEL, never comes back as a keyboard.
                 this.session = null;
@@ -425,9 +576,9 @@ export class FakeSvalboard implements UpdaterTransport {
                 this.disconnect();
                 return;
             }
-            if (now >= s.commitAt + this.timing.commitDelayMs + this.timing.commitCopyMs) {
+            if (now >= s.commitAt + this.timing.usbCommitStartMs + this.timing.commitCopyMs) {
                 usb.cfg = { ...usb.cfg, fwVersion: s.m!.fwVersion, tag: s.m!.tag, imageId: imageIdOf(s.manifest), protocol: s.m!.updaterProto, noChord: s.noChordImage };
-                this.restartUsb(s.commitAt + this.timing.commitDelayMs + this.timing.commitCopyMs);
+                this.restartUsb(s.commitAt + this.timing.usbCommitStartMs + this.timing.commitCopyMs);
                 this.boots(now);
             }
         }
@@ -446,6 +597,7 @@ export class FakeSvalboard implements UpdaterTransport {
     }
 
     private restartUsb(now: number) {
+        this.kept = null;
         this.session = null;
         this.held = null;
         this.latched = null;
@@ -455,6 +607,13 @@ export class FakeSvalboard implements UpdaterTransport {
         this.disconnect();
     }
 
+    /** A half restarts by itself, as after a SIDE write with the restart flag (fake-sides.ts). */
+    restartForSide(role: "usb" | "other"): void {
+        const now = this.clock.now();
+        if (role === "usb") this.restartUsb(now);
+        else this.restartHalf(this.other(), now, this.timing.otherRebootMs);
+    }
+
     private restartHalf(h: Half, now: number, ms: number) {
         h.alive = false;
         h.backAt = Number.isFinite(ms) ? now + ms : null;
@@ -462,6 +621,10 @@ export class FakeSvalboard implements UpdaterTransport {
 
     /** First boot of a half: D39 resets every stored setting when the record is invalid. */
     private boot(h: Half) {
+        if (h === this.usb()) {
+            this.usbBootAt = h.backAt ?? this.clock.now();
+            this.crossed = 0;
+        }
         h.alive = true;
         h.backAt = null;
         if (h.forceReset || h.bootedImage !== h.cfg.imageId) {
@@ -493,6 +656,8 @@ export class FakeSvalboard implements UpdaterTransport {
         const usb = this.usb();
         const other = this.other();
         if (!other.alive) return Presence.NONE;
+        // The split link comes up a while after the half with USB boots.
+        if (this.clock.now() < this.usbBootAt + this.timing.linkAfterBootMs) return Presence.NONE;
         if (this.session && (this.session.state === State.RELAYING || this.session.state === State.SUBSIDE_COMMITTING)) return Presence.NONE;
         return usb.cfg.fwVersion === other.cfg.fwVersion && usb.cfg.tag === other.cfg.tag && usb.cfg.protocol === other.cfg.protocol ? Presence.MATCH : Presence.VERSION;
     }
@@ -521,7 +686,7 @@ export class FakeSvalboard implements UpdaterTransport {
             case Op.MANIFEST: return this.opManifest(h, a, client, false);
             case Op.PAIR_MANIFEST: return this.opManifest(h, a, client, true);
             case Op.ARM: return this.opArm(h, a[0] ?? ARM_MODE_SINGLE, client);
-            case Op.BEGIN: return this.opBegin(h, u32(a, 0), client);
+            case Op.BEGIN: return this.opBegin(h, u32(a, 0), client, a[4] ?? 0);
             case Op.CHUNK: return this.opChunk(h, a, client);
             case Op.END: return this.opEnd(h, u32(a, 0), client);
             case Op.COMMIT: return this.opCommit(h, u32(a, 0), u16(a, 4), client);
@@ -558,6 +723,7 @@ export class FakeSvalboard implements UpdaterTransport {
             jedec: self ? [0xef, 0x40, 0x18] : [0, 0, 0], pointingId: c.pointingId, hand, fwVersion: c.fwVersion,
             storageFormat: c.storageFormat, securityEpoch: c.securityEpoch, flags, lastError: self ? this.lastError : 0,
             chunkMax: CHUNK_PIECE_MAX, manifestMax: MANIFEST_PIECE_MAX, reportBytes: 64,
+            ...(c.fastUpload ? { uploadFlags: UPLOAD_CHUNK_WINDOW | UPLOAD_REUSE_STAGED | UPLOAD_BLOCK_ERASE, chunkWindow: 16 } : {}),
         });
     }
 
@@ -695,12 +861,26 @@ export class FakeSvalboard implements UpdaterTransport {
         return null;
     }
 
-    private opBegin(hand: Hand, nonce: number, client: number): Uint8Array {
+    private opBegin(hand: Hand, nonce: number, client: number, flags: number): Uint8Array {
         const s = this.session;
         const refused = this.bound(s, hand, nonce, client);
         if (refused) return refused;
         if (s!.state !== State.CONFIRM_WAIT) return makeRsp(Status.INVALID, [s!.state]);
         if (s!.chordAt === null) return makeRsp(Status.NOT_CONFIRMED, [s!.state]);
+        const fast = this.usb().cfg.fastUpload;
+        if (!fast && flags) throw new Error(`BEGIN flags ${flags} sent to a board that doesn't take them`);
+        if (fast && flags & BEGIN_BLOCK_ERASE) this.blockErases++;
+        const kept = this.kept;
+        if (fast && flags & BEGIN_REUSE && kept && kept.manifest === hex(s!.manifest) && kept.image.length === s!.m!.imageLen) {
+            // The slot holds this very image, verified: no erase, every byte staged.
+            s!.image = kept.image.slice();
+            s!.staged = s!.image.length;
+            s!.sectors = 0;
+            s!.beginAt = this.clock.now();
+            s!.state = State.VERIFYING_MANIFEST;
+            return makeRsp(Status.ACCEPTED, [s!.state]);
+        }
+        this.kept = null; // the erase
         s!.image = new Uint8Array(s!.m!.imageLen);
         s!.staged = 0;
         s!.sectors = Math.ceil(s!.m!.imageLen / 4096);
@@ -721,6 +901,7 @@ export class FakeSvalboard implements UpdaterTransport {
         if (off !== s!.staged) return makeRsp(Status.OUT_OF_ORDER, le24(s!.staged));
         if (off + n > s!.image.length) { this.fail(Status.OVERRUN); return makeRsp(Status.OVERRUN, le24(s!.staged)); }
         s!.image.set(a.subarray(4, 4 + n), off);
+        if (this.takeChunkFault("chunk-corrupt", off)) s!.image[off] ^= 0x01;
         s!.staged = off + n;
         return makeRsp(Status.OK, le24(s!.staged));
     }

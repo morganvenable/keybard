@@ -6,8 +6,9 @@ import React, { createContext, useCallback, useContext, useEffect, useState } fr
 
 import { SettingsService } from "@/services/settings.service";
 import { DEFAULT_THEME_PREF, THEME_SETTING_NAME } from "@/lib/theme";
-import { DEFAULT_SHOW_ALT_REPEAT, SHOW_ALT_REPEAT_SETTING } from "@/lib/altRepeatVisibility";
 import { COMBO_COLORBLIND_SETTING, COMBO_INDICATOR_SETTING, DEFAULT_COMBO_INDICATORS_ON } from "@/lib/comboIndicators";
+import { DEFAULT_KEY_LEGENDS, KEY_LEGENDS_ITEMS } from "@/lib/keyLegendsSetting";
+import { ALTGR_LEGENDS_SETTING, DEFAULT_ALTGR_LEGENDS, DEFAULT_SHIFTED_LEGENDS, SHIFTED_LEGENDS_SETTING } from "@/lib/shiftedLegends";
 
 // Settings definitions - single source of truth
 export const SETTINGS: SettingDefinition[] = [
@@ -51,10 +52,17 @@ export const SETTINGS: SettingDefinition[] = [
         type: "boolean",
     },
     {
-        name: SHOW_ALT_REPEAT_SETTING,
-        label: "Show Alt-Repeat",
-        description: "Add Alt-Repeat to the rail.",
-        defaultValue: DEFAULT_SHOW_ALT_REPEAT,
+        name: SHIFTED_LEGENDS_SETTING,
+        label: "Shifted Key Symbols",
+        description: "Digit and punctuation keys also show what Shift types with them, for your computer's keyboard layout.",
+        defaultValue: DEFAULT_SHIFTED_LEGENDS,
+        type: "boolean",
+    },
+    {
+        name: ALTGR_LEGENDS_SETTING,
+        label: "AltGr Symbols",
+        description: "Also show what AltGr types on each key, lower right, for keyboard layouts that have one.",
+        defaultValue: DEFAULT_ALTGR_LEGENDS,
         type: "boolean",
     },
     {
@@ -73,33 +81,8 @@ export const SETTINGS: SettingDefinition[] = [
         name: "international-keyboards",
         label: "International Keyboards",
         type: "select",
-        items: [
-            { label: "English (US)", value: "us" },
-            { label: "English (UK)", value: "uk" },
-            { label: "Brazilian", value: "br" },
-            { label: "Canadian (CSA)", value: "ca-csa" },
-            { label: "Colemak", value: "colemak" },
-            { label: "Croatian (QWERTZ)", value: "croatian-qwertz" },
-            { label: "Danish", value: "danish" },
-            { label: "EuroKey", value: "eurokey" },
-            { label: "French (AZERTY)", value: "french-azerty" },
-            { label: "French (Mac)", value: "french-mac" },
-            { label: "German (QWERTZ)", value: "german-qwertz" },
-            { label: "Hebrew (Standard)", value: "hebrew-standard" },
-            { label: "Hungarian (QWERTZ)", value: "hungarian-qwertz" },
-            { label: "Italian", value: "italian" },
-            { label: "Japanese", value: "japanese" },
-            { label: "Latin American", value: "latin-american" },
-            { label: "Norwegian", value: "norwegian" },
-            { label: "Russian", value: "russian" },
-            { label: "Slovak", value: "slovak" },
-            { label: "Spanish", value: "spanish" },
-            { label: "Swedish", value: "swedish" },
-            { label: "Swedish (SWERTY)", value: "swedish-swerty" },
-            { label: "Swiss (QWERTZ)", value: "swiss-qwertz" },
-            { label: "Turkish", value: "turkish" },
-        ],
-        defaultValue: "us",
+        items: KEY_LEGENDS_ITEMS,
+        defaultValue: DEFAULT_KEY_LEGENDS,
     },
     {
         name: "import",
@@ -119,6 +102,13 @@ export const SETTINGS: SettingDefinition[] = [
         description: "Measure key scanning and test sensor timing.",
         type: "action",
         action: "open-scan-lab",
+    },
+    {
+        name: "trackball-characterization",
+        label: "Trackball characterization...",
+        description: "Watch each trackball sensor's surface quality (SQUAL), shutter and raw data.",
+        type: "action",
+        action: "open-trackball",
     },
     {
         name: "key-proof-sheet",
@@ -163,7 +153,7 @@ export const SETTINGS_CATEGORIES: SettingsCategory[] = [
         name: "general",
         label: "General",
         icon: SettingsIcon,
-        settings: [THEME_SETTING_NAME, "typing-binds-key", COMBO_INDICATOR_SETTING, COMBO_COLORBLIND_SETTING, SHOW_ALT_REPEAT_SETTING, "serial-assignment", "international-keyboards", "qmk-settings", "print"],
+        settings: [THEME_SETTING_NAME, "typing-binds-key", COMBO_INDICATOR_SETTING, COMBO_COLORBLIND_SETTING, "serial-assignment", "international-keyboards", SHIFTED_LEGENDS_SETTING, ALTGR_LEGENDS_SETTING, "qmk-settings", "print"],
     },
     {
         name: "fragments",

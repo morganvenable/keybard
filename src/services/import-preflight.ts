@@ -10,21 +10,98 @@ import { FragmentComposerService } from './fragment-composer.service';
 import { KleService } from './kle.service';
 import { getClosestPresetColor } from '../utils/color-conversion';
 import { sameCombo } from '../utils/combo-names';
+import { boardMenuRefs, migrateCustomValues, type SettingReplacement } from './settings-migrate';
+import { customValueLabel, qmkSettingLabel } from '../utils/setting-labels';
+import { VARIABLE_LIMITS, ZERO_REPLACED_SETTINGS, ZERO_SETTINGS_RELEASE } from '../constants/qmk-settings';
+import { HAND_KEYS, findMenuItem, hasScrollSpeed, moduleOf, scrollSpeedFromDpi, VIA_LEFT_SCROLL_SPEED, VIA_RIGHT_SCROLL_SPEED } from "../utils/pointing-settings";
+import { NOT_LAYOUT_VALUES } from "../utils/touchpad-tuning";
+import { usableTapdanceTerm } from "../utils/tapdance-term";
+import { APP_RULES_MAX, hasAppRules } from "./app-rules";
 
 export interface ImportReview {
     keyboard: KeyboardInfo;
     errors: string[];
     warnings: string[];
     summary: string[];
+    /** Settings carried to the setting this firmware has in their place; their values are applied. */
+    replaced: SettingReplacement[];
+    /** Names of settings in the file that this firmware doesn't have; the keyboard keeps its own. */
+    unavailable: string[];
+}
+
+/** Table names as people say them, for the capacity errors. */
+const TABLE_NAMES = { macros: 'macros', combos: 'combos', tapdances: 'tap dances', key_overrides: 'key overrides', alt_repeat_keys: 'alt-repeat keys', leaders: 'leader sequences' } as const;
+
+/**
+ * A 0 in a setting that can't work at 0 (a leader timeout of 0 came from older
+ * firmware's settings reset, and Keybard's default layouts carried it) is
+ * imported as that setting's default, the value x4.3.3 firmware also stores in
+ * its place. Each one is listed in the replaced-settings note.
+ */
+function replaceZeroSettings(settings: Record<number, number>): SettingReplacement[] {
+    const replaced: SettingReplacement[] = [];
+    for (const [id, fallback] of Object.entries(ZERO_REPLACED_SETTINGS)) {
+        const qsid = Number(id);
+        if (settings[qsid] !== 0) continue;
+        settings[qsid] = fallback;
+        const label = qmkSettingLabel(qsid);
+        replaced.push({ from: `${label}: 0`, to: String(fallback), release: ZERO_SETTINGS_RELEASE });
+    }
+    return replaced;
+}
+
+/**
+ * A value above what the firmware variable can hold (a mouse key interval of
+ * 300, say: older firmware wrapped it to 44) is imported as that limit, the
+ * largest value that works, and listed in the replaced-settings note.
+ */
+function holdSettingsAtLimits(settings: Record<number, number>): SettingReplacement[] {
+    const replaced: SettingReplacement[] = [];
+    for (const [id, limit] of Object.entries(VARIABLE_LIMITS)) {
+        const qsid = Number(id);
+        if (!(settings[qsid] > limit)) continue;
+        replaced.push({ from: `${qmkSettingLabel(qsid)}: ${settings[qsid]}`, to: String(limit) });
+        settings[qsid] = limit;
+    }
+    return replaced;
+}
+
+type CustomEntry = NonNullable<KeyboardInfo['custom_values']>[number];
+
+/**
+ * A backup from before Scroll speed has no value for it, and firmware with it starts at 1.0x.
+ * For each hand the file has none for, write what the firmware's own migration would have:
+ * the hand's restored DPI / 800 (see scrollSpeedFromDpi). Firmware without Scroll speed
+ * (no flag) gets nothing, so 61 and 62 are never written to it. A value in the file is restored as is.
+ */
+function scrollSpeedFromOldBackup(file: KeyboardInfo, current: KeyboardInfo, restored: CustomEntry[]): CustomEntry[] {
+    if (!hasScrollSpeed(current.feature_flags4)) return [];
+    const out: CustomEntry[] = [];
+    const via = { left: VIA_LEFT_SCROLL_SPEED, right: VIA_RIGHT_SCROLL_SPEED };
+    for (const half of current.pointing_hardware?.halves ?? []) {
+        const keys = HAND_KEYS[half.side];
+        const speed = findMenuItem(current.menus, keys.scrollSpeed);
+        const dpiItem = findMenuItem(current.menus, keys.dpi);
+        if (!speed || !dpiItem) continue;
+        if (file.custom_values?.some(entry => entry.key === keys.scrollSpeed)) continue;
+        const dpiEntry = restored.find(entry => entry.key === keys.dpi) ?? current.custom_values?.find(entry => entry.key === keys.dpi);
+        const dpi = Number(dpiItem.options?.[dpiEntry?.data?.[0] ?? -1]);
+        if (!dpiEntry || !Number.isFinite(dpi) || dpi <= 0) continue;
+        const percent = scrollSpeedFromDpi(dpi, moduleOf(half));
+        const channel = Array.isArray(speed.content) && typeof speed.content[1] === 'number' ? speed.content[1] : 0;
+        out.push({ key: keys.scrollSpeed, channel, valueId: via[half.side], data: [percent & 0xff, percent >> 8] });
+    }
+    return out;
 }
 
 /** Pure preflight: never queues commands or touches the device. */
 export function prepareImport(file: KeyboardInfo, current?: KeyboardInfo): ImportReview {
-    const errors: string[] = [], warnings: string[] = [];
+    const errors: string[] = [], warnings: string[] = [], unavailable: string[] = [];
+    let replaced: SettingReplacement[] = [];
     const summary = [`${file.layers ?? 0} layers`, `${file.macros?.length ?? 0} macros`, `${file.combos?.length ?? 0} combos`, `${file.tapdances?.length ?? 0} tap dances`, `${file.key_overrides?.length ?? 0} overrides`];
     if (file.alt_repeat_keys?.length) summary.push(`${file.alt_repeat_keys.length} alt-repeat keys`);
     if (file.leaders?.length) summary.push(`${file.leaders.length} leader sequences`);
-    if (!current) return { keyboard: structuredClone(file), errors, warnings, summary };
+    if (!current) return { keyboard: structuredClone(file), errors, warnings, summary, replaced, unavailable };
     const next = structuredClone(current);
     if (file.rows !== current.rows || file.cols !== current.cols) errors.push(`Matrix mismatch: file ${file.rows} × ${file.cols}; keyboard ${current.rows} × ${current.cols}. Automatic remapping is not supported.`);
     if ((file.layers ?? 0) > (current.layers ?? 0)) errors.push(`The file has ${file.layers} layers; this keyboard supports ${current.layers}.`);
@@ -36,12 +113,22 @@ export function prepareImport(file: KeyboardInfo, current?: KeyboardInfo): Impor
     const vial = file.vial_import;
     if (vial?.foreign_custom_keycodes) errors.push(`This Vial layout uses ${vial.foreign_custom_keycodes} custom key${vial.foreign_custom_keycodes === 1 ? '' : 's'} (USER00…) from another keyboard's firmware, which this keyboard cannot interpret.`);
     if (vial?.unassigned_custom_keycodes) warnings.push(`${vial.unassigned_custom_keycodes} key${vial.unassigned_custom_keycodes === 1 ? ' uses a custom keycode' : 's use custom keycodes'} that Svalboard's Vial firmware left unassigned; ${vial.unassigned_custom_keycodes === 1 ? 'it' : 'they'} did nothing there and will be set to KC_NO.`);
+    for (const { index, term, keycode } of vial?.hold_only_tapdances ?? []) {
+        warnings.push(`Tap dance ${index} had a ${term} ms term in Vial, so it always acted as ${keycode} held down. Svalboard QMK has no hold-only term, so keys that used TD(${index}) are set to ${keycode}, which does the same. The tap dance itself is kept with a ${usableTapdanceTerm(term)} ms term.`);
+    }
+    const kindName = { combo: 'Combo', override: 'Key override', alt_repeat: 'Alt Repeat entry' } as const;
+    for (const { kind, index, tapdance, keycode } of vial?.widened_inputs ?? []) {
+        warnings.push(`${kindName[kind]} ${index} started from TD(${tapdance}). It now starts from ${keycode}, so any key that sends ${keycode} starts it too.`);
+    }
+    for (const { index, term } of vial?.inert_tapdances ?? []) {
+        warnings.push(`Tap dance ${index} had a ${term} ms term in Vial and no Tap or Hold key, so it did nothing there. It is kept with a ${usableTapdanceTerm(term)} ms term, so its Double tap and Tap-hold keys will start working. Clear it after importing if you don't want that.`);
+    }
     if (vial?.svalboard) warnings.push('Vial layout files do not include pointing and hardware settings (DPI, scrolling, automouse, layer colors). Set them again after importing.');
     next.keymap = current.keymap?.map((layer, index) => file.keymap?.[index] ? [...file.keymap[index]] : [...layer]);
     for (const [field, count] of [['macros','macro_count'], ['combos','combo_count'], ['tapdances','tapdance_count'], ['key_overrides','key_override_count'], ['alt_repeat_keys','alt_repeat_key_count'], ['leaders','leader_count']] as const) {
         const incoming = file[field];
         if (!incoming) continue;
-        if (incoming.length > (current[count] ?? 0)) errors.push(`${field}: file has ${incoming.length} entries; keyboard supports ${current[count] ?? 0}.`);
+        if (incoming.length > (current[count] ?? 0)) errors.push(`The file has ${incoming.length} ${TABLE_NAMES[field]}; this keyboard holds ${current[count] ?? 0}.`);
         (next as any)[field] = Array.from({ length: Math.max(current[field]?.length ?? 0, incoming.length) }, (_, index) => incoming[index] ?? current[field]?.[index]);
     }
     if (file.macros?.some(macro => macro.actions.some(action => action[0] === 'text' && /[^\x20-\x7e]/.test(String(action[1]))))) {
@@ -76,29 +163,48 @@ export function prepareImport(file: KeyboardInfo, current?: KeyboardInfo): Impor
         catch { errors.push('The imported macros do not fit the keyboard’s macro buffer or contain invalid actions.'); }
     }
     restoreFragments(file, current, next, warnings);
+    // App rules replace the board's whole list, on a board that has them and whose rules were read.
+    if (file.app_rules) {
+        if (hasAppRules(current.feature_flags5) && current.app_rules) {
+            next.app_rules = structuredClone(file.app_rules.slice(0, APP_RULES_MAX));
+            next.app_layers_enabled = file.app_layers_enabled !== false;
+        }
+        else if (file.app_rules.length) unavailable.push('App rules');
+    }
     next.settings = { ...current.settings };
     for (const [id, value] of Object.entries(file.settings ?? {})) {
-        if (Object.prototype.hasOwnProperty.call(current.settings ?? {}, id)) next.settings[Number(id)] = value;
-        else warnings.push(`QMK setting ${id} is not supported by this keyboard and will be skipped.`);
+        // Settings the board's read missed are unread, not missing: the file's are kept, so they
+        // are written (and the restore's read-back says whether they could be checked).
+        if (current.settings === undefined || Object.prototype.hasOwnProperty.call(current.settings, id)) next.settings[Number(id)] = value;
+        else unavailable.push(qmkSettingLabel(Number(id)));
     }
+    // Before the one-shot block copies 5 and 6, so it gets the held value too.
+    const limited = holdSettingsAtLimits(next.settings);
     // One-shot timeout and tap toggle are QMK settings 6 and 5, restored with the others.
     // Files may also hold an older one-shot block that no Keybard screen could set; the settings win.
     if (next.one_shot && next.settings && 5 in next.settings && 6 in next.settings) next.one_shot = { timeout: next.settings[6], tap_toggle: next.settings[5] };
-    const menuItems = new Map(customValueService.extractAllItemsWithRefs(current.menus ?? []).map(({ item, ref }) => [ref.key, item]));
+    const boardRefs = boardMenuRefs(current.menus);
+    const menuItems = new Map([...boardRefs].map(([key, { item }]) => [key, item]));
+    // Settings a firmware release replaced land on their replacement, either way round.
+    // Per-board settings that aren't layout (the touchpad mode) are never imported.
+    const migrated = migrateCustomValues((file.custom_values ?? []).filter(entry => !NOT_LAYOUT_VALUES.includes(entry.key)), boardRefs);
+    replaced = [...replaceZeroSettings(next.settings), ...limited, ...migrated.replaced];
     // Layer colors are custom values on the board; the file loader keeps them in layer_colors.
     const layerColorValues = (file.layer_colors ?? []).flatMap((color, layer) =>
         color && layer < (current.layers ?? 0) ? [{ key: `id_layer${layer}_color`, channel: 0, valueId: 0, data: [color.hue, color.sat] }] : []);
-    const supportedValues = [...(file.custom_values ?? []), ...layerColorValues].filter(entry => {
+    const supportedValues = [...migrated.values, ...layerColorValues].filter(entry => {
         if (menuItems.has(entry.key)) {
+            const name = customValueLabel(entry.key, current.menus);
             const width = customValueService.getByteWidth(menuItems.get(entry.key)!);
-            if (entry.data.length !== width && !(entry.data.length === 1 && width > 1)) errors.push(`Setting ${entry.key} has ${entry.data.length} bytes; the keyboard expects ${width}.`);
-            if (entry.data.length === 1 && entry.data[0] >= 2 ** (8 * width)) errors.push(`Setting ${entry.key} exceeds the keyboard’s ${width}-byte value capacity.`);
-            if (!Array.isArray(entry.data) || !entry.data.length || entry.data.some(value => !Number.isInteger(value) || value < 0 || (entry.data.length > 1 && value > 255))) errors.push(`Setting ${entry.key} contains invalid value bytes.`);
+            if (entry.data.length !== width && !(entry.data.length === 1 && width > 1)) errors.push(`The setting ${name} has ${entry.data.length} bytes; the keyboard expects ${width}.`);
+            if (entry.data.length === 1 && entry.data[0] >= 2 ** (8 * width)) errors.push(`The setting ${name} exceeds the keyboard’s ${width}-byte value capacity.`);
+            if (!Array.isArray(entry.data) || !entry.data.length || entry.data.some(value => !Number.isInteger(value) || value < 0 || (entry.data.length > 1 && value > 255))) errors.push(`The setting ${name} contains invalid value bytes.`);
             return true;
         }
-        warnings.push(`Setting ${entry.key} is not supported by this keyboard and will be skipped.`);
+        unavailable.push(customValueLabel(entry.key, file.menus));
         return false;
     });
+    supportedValues.push(...scrollSpeedFromOldBackup(file, current, supportedValues));
     next.custom_values = [...(current.custom_values ?? []).filter(entry => !supportedValues.some(value => value.key === entry.key)), ...supportedValues];
     next.cosmetic = { ...current.cosmetic };
     for (const entry of supportedValues) {
@@ -112,7 +218,9 @@ export function prepareImport(file: KeyboardInfo, current?: KeyboardInfo): Impor
     for (const [field, kind, count] of [['layer','layer',file.layers], ['macros','macro',file.macros?.length], ['tapdances','tapdance',file.tapdances?.length]] as const) {
         if (!file.cosmetic?.[field]) continue;
         if ((current.svil_proto ?? 0) < 2) {
-            warnings.push(`${kind} names cannot be restored to this firmware and will be kept from the keyboard.`);
+            const named = Object.values(file.cosmetic[field] ?? {}).filter(name => String(name ?? '').trim()).length;
+            const what = kind === 'tapdance' ? 'tap dance' : kind;
+            if (named) warnings.push(`${named} ${what} name${named === 1 ? '' : 's'} can't be stored on this firmware, so the keyboard keeps its own.`);
             continue;
         }
         const map = { ...current.cosmetic?.[field] };
@@ -140,7 +248,7 @@ export function prepareImport(file: KeyboardInfo, current?: KeyboardInfo): Impor
         if (Object.keys(map).length || current.cosmetic?.combos) next.cosmetic.combos = map;
     }
     summary.push('Entries beyond the file’s layers and tables will be kept from the keyboard.');
-    return { keyboard: next, errors, warnings, summary };
+    return { keyboard: next, errors, warnings, summary, replaced, unavailable: [...new Set(unavailable)] };
 }
 
 /**

@@ -79,6 +79,15 @@ export const QmkSettingsSections: React.FC<QmkSettingsSectionsProps> = ({ sectio
 
     if (!keyboard) return null;
 
+    // The read failed: say so, never "no settings" and never a value in their place.
+    if (!keyboard.settings && keyboard.settings_unread) {
+        return (
+            <p className="text-sm text-muted-foreground" role="status" data-testid="qmk-settings-not-read">
+                Keybard couldn't read these settings from the keyboard. Reconnect it to try again.
+            </p>
+        );
+    }
+
     // Check if keyboard has QMK settings
     if (!keyboard.settings || Object.keys(keyboard.settings).length === 0) {
         return <>{emptyMessage}</>;
@@ -106,6 +115,11 @@ export const QmkSettingsSections: React.FC<QmkSettingsSectionsProps> = ({ sectio
     // Check if a QSID is supported by this keyboard
     const isSupported = (qsid: number): boolean => {
         return keyboard.settings?.[qsid] !== undefined;
+    };
+
+    // A field to show: supported, and not one the firmware ignores (hidden)
+    const isShown = (field: QMKSettingsField): boolean => {
+        return isSupported(field.qsid) && !(field.type === "integer" && field.hidden);
     };
 
     // Handle boolean toggle (with or without bit field)
@@ -169,8 +183,8 @@ export const QmkSettingsSections: React.FC<QmkSettingsSectionsProps> = ({ sectio
 
     // Render a single field
     const renderField = (field: QMKSettingsField, index: number) => {
-        // Check if this QSID is supported
-        if (!isSupported(field.qsid)) {
+        // Check if this QSID is supported and shown
+        if (!isShown(field)) {
             return null;
         }
 
@@ -230,7 +244,7 @@ export const QmkSettingsSections: React.FC<QmkSettingsSectionsProps> = ({ sectio
     // Render a section
     const renderSection = (name: string, fields: QMKSettingsField[]) => {
         // Filter to only supported fields
-        const supportedFields = fields.filter(f => isSupported(f.qsid));
+        const supportedFields = fields.filter(isShown);
         if (supportedFields.length === 0) {
             return null;
         }
@@ -268,7 +282,7 @@ export const QmkSettingsSections: React.FC<QmkSettingsSectionsProps> = ({ sectio
         .filter((tab): tab is (typeof QMK_SETTINGS.tabs)[number] => !!tab);
 
     if (flat) {
-        const fields = tabs.flatMap((tab) => tab.fields).filter((f) => isSupported(f.qsid));
+        const fields = tabs.flatMap((tab) => tab.fields).filter(isShown);
         if (fields.length === 0) return null;
         return <div className="flex flex-col space-y-1">{fields.map((field, index) => renderField(field, index))}</div>;
     }

@@ -1,6 +1,6 @@
 # Keybard Overlay
 
-Keybard Overlay shows your Svalboard layout as a transparent overlay on your desktop. It follows the layer you're on, so you can glance at it while you type in any app. It runs in the system tray and only reads from the keyboard: it never changes your layout or flashes firmware.
+Keybard Overlay shows your Svalboard layout as a transparent overlay on your desktop. It follows the layer you're on, so you can glance at it while you type in any app. It runs in the system tray and reads from the keyboard: it never changes your layout or flashes firmware. The one thing it tells a board is which app is in front, for app rules (below).
 
 You choose what the overlay looks like in the **Overlay** panel of [Keybard](https://keybard.svalboard.com).
 
@@ -11,25 +11,40 @@ You choose what the overlay looks like in the **Overlay** panel of [Keybard](htt
 
 Keybard Overlay is now in your system tray, and it opens Keybard's Overlay dialog on [keybard.svalboard.com](https://keybard.svalboard.com) in your browser.
 
+## Install (Linux, test build)
+
+Download `KeybardOverlay-x86_64.AppImage` (or `KeybardOverlay-Linux-x86_64.tar.gz`), `README-LINUX.md` and `install-udev-rule.sh` with `60-svalboard.rules` from [Releases](https://github.com/svalboard/keybard/releases). Run `sudo ./install-udev-rule.sh` once and replug the board, then start the AppImage (or `./keybard-overlay` in the extracted folder). It brings its own Python and Qt. It is a test build: see `README-LINUX.md` for the known limits and what to check, and `--diagnose` for the report to send back.
+
 ## Set up the overlay
 
 1. In the Overlay dialog, click **Connect**. If the browser asks whether the site can access apps on this device, allow it. Next time it reconnects on its own.
-2. If you have more than one Svalboard, pick yours from **Board** in the overlay's ⋯ menu or the tray icon. Settings are saved on this computer.
+2. With more than one Svalboard plugged in, the overlay reads them all and shows the one you're using (see below). Settings are saved on this computer.
 
 Use Chrome or Edge. **Open Keybard** in the tray menu takes you back to the Overlay dialog. Offline, the overlay app's built-in copy of Keybard at `http://127.0.0.1:5178/` works the same way.
 
 ## Using it
 
-- **Place it:** drag the move grip above the overlay's top-right corner. **Size it:** drag the resize grip next to it, up or right to grow, down or left to shrink. **Collapse it:** the collapse button beside the grips hides the overlay and leaves just the grips; click it again to bring it back. Clicks anywhere else, keys included, pass through to the window underneath.
-- **Overlay menu** (⋯ beside the grips, and the same items in the tray menu): **Board** picks the Svalboard to follow; **Style** picks a look (Dark, Subtle, Outline only, Light, High contrast); **Outline shadow** adds a contrasting shadow around legends and outlines (on by default); **Colors…** opens a small panel for every color, opacity, the outline width and the highlight colors; **Layer highlight** is Off, Flash or Fade; **Highlight held keys**; **Hands**; **Capital letters** shows letter keys in capitals; **Adaptive contrast** (Windows, off by default) restyles each key for the background behind it; **Place at bottom**; **Reload board layout**.
+- **Place it:** drag the move grip above the overlay's top-right corner. **Size it:** drag the resize grip next to it, up or right to grow, down or left to shrink. **Reload it:** the circular-arrow button beside the grips reads the board layout again, as **Reload board layout** in the menu does. **Collapse it:** the collapse button beside it hides the overlay and leaves just the grips; click it again to bring it back. Clicks anywhere else, keys included, pass through to the window underneath.
+- **Overlay menu** (⋯ beside the grips, and the same items in the tray menu): **Board** is **Follow the board in use** (the default), or one board to show only; **Style** picks a look (Dark, Subtle, Outline only, Light, High contrast); **Outline shadow** adds a contrasting shadow around legends and outlines (on by default); **Colors…** opens a small panel for every color, opacity, the outline width and the highlight colors; **Layer highlight** is Off, Flash or Fade; **Highlight held keys**; **Hands**; **Capital letters** shows letter keys in capitals; **Adaptive contrast** (Windows, off by default) restyles each key for the background behind it; **Place at bottom**; **Reload board layout**.
 - **Tray menu:** show or hide the overlay, drag or place it at the bottom of the screen, reload the layout, open Keybard, or quit. Closing the browser leaves the overlay running.
+- **Several Svalboards at once.** The overlay reads every Svalboard on the computer and shows the one in use: the last one with a held key, a rolled trackball or a finger on a touchpad. It moves to another board only once the board on show has been idle for a second, so using two boards together never makes it flicker. A board with a blank keymap, such as a touchpad with no keys, never replaces a board with keys: while you use it, its touchpads or trackballs are drawn in the layout on show, with your touches, and they go back three seconds after you stop or as soon as the shown board's own trackball moves. Boards plugged in, unplugged or restarted by a firmware update reconnect by themselves. To show one board only, choose it under **Board**. **Disconnect** lets go of every board until one is plugged in again or you choose one under **Board**.
+
+- **Trackball balls**: **Pointing devices** > **Left trackball** and **Right trackball** choose the ball drawn for the board on show, from the same balls as Keybard. The choice is kept for that board. If Keybard later sends its own choice for the board, the newer one is used.
+
 - **After you edit your layout in Keybard**, the overlay updates by itself about a second after the change reaches the keyboard, as long as Keybard is connected to Keybard Overlay (the Overlay dialog's **Connect**, once). For changes made elsewhere, choose **Reload layout** from the tray.
 - **Held keys:** the keys you're holding are highlighted. Turn this off with **Highlight held keys** in the overlay's menu. Very short taps can be missed.
+- **Keycap legends:** digit and punctuation keys show the shifted symbol top left and the base legend bottom left, for the keyboard language chosen under International keyboards in Keybard. With **AltGr Symbols** on in Keybard's Settings (German, French, Spanish, Italian, Brazilian, Danish and Swiss layouts; not on macOS), the AltGr character is bottom right. The overlay follows these settings (and the keyboard language) while Keybard's Overlay dialog is open; **Shifted Key Symbols** off in Keybard shows one legend per key. A key with no room for the extra legends keeps one centered legend.
 - **Shift and Caps Lock** on your Svalboard change the letters and symbols shown, using the keyboard language chosen in Keybard. Firmware from vNext1 on reports them itself, so other keyboards on the computer don't change the legends. On older firmware the overlay follows the computer's Shift and Caps Lock instead, which doesn't work on Wayland.
+
+## App rules
+
+On firmware with app rules, the board can change layers while a given app is in front: you set the rules in Keybard. Keybard Overlay tells the board which app is in front, when you switch apps and every 5 seconds, and says no app is in front when it quits. Without Keybard Overlay running, no rule applies. The app is named by its program file on Windows (`notepad.exe`), its bundle ID on macOS (`com.apple.Safari`), and its Wayland app ID or X11 window class on Linux (`firefox`). On Linux under Wayland, sway and Hyprland say which window is in front, and so does KDE Plasma when `kdotool` is installed. On GNOME Wayland no program rule applies.
+
+A rule can also be for a website (`onshape.com`), for apps that run in the browser. On Windows, while a board has a website rule and Chrome, Edge, Brave, Vivaldi or Firefox is in front, Keybard Overlay reads the host name in the browser's address bar through Windows UI Automation (no extension needed): when it switches to that browser, when the tab changes, and every 5 seconds. A site matches its own address and every address under it (`onshape.com` matches `cad.onshape.com`), never the rest of a longer site's domain (`practice.svalboard.com` doesn't match `docs.svalboard.com`). Other tabs, a new tab while you type its address, browser pages, and a read that fails or takes longer than 150 ms count as the browser's program (`chrome.exe`). It keeps no address or page title, and logs neither; the board gets only the rule's ID. On macOS it asks Safari, Chrome, Edge, Brave, Arc and Vivaldi for the front tab through Apple Events. macOS asks you once per browser to allow Automation; if you say no, that browser counts as its program. On Linux it reads the address bar of Firefox and the Chromium-based browsers (Chrome, Chromium, Brave, Edge) through AT-SPI, the desktop's accessibility bus, as a screen reader would, again with no extension (`keybard_host/atspi.py`, through the small pure-Python D-Bus library jeepney). Browsers only offer their address bar while the desktop's accessibility is on, so while a board has a website rule Keybard Overlay turns it on (`org.a11y.Status.IsEnabled`), and turns it off again when no board has one and when it quits (also on a logout or `kill`; after a crash, at its next start). When accessibility was already on, it leaves it alone, and it never starts a screen reader. Firefox notices at once; a Chrome-based browser started before accessibility was on needs one restart (or start it with `ACCESSIBILITY_ENABLED=1`). Without an AT-SPI bus (the `at-spi2-core` package), or on GNOME Wayland, browsers count as their program, and the log says why. `--probe-sites` checks a desktop by hand: it prints only the host name of the browser in front and how long the read took.
 
 ## What it doesn't do
 
-Keybard Overlay never writes to the keyboard, flashes firmware or records what you type. Its control page listens only on your own computer. It takes commands only from its built-in Keybard, keybard.svalboard.com and the preview site next.keybard.svalboard.com, and each change needs a per-session token.
+Keybard Overlay never changes anything stored on the keyboard, flashes firmware or records what you type. To a board with app rules it sends only an ID made from the name of the app in front (for example `notepad.exe`, or `site:onshape.com` for a website rule), which the board forgets 15 seconds after it last hears it. It reads the rules back from the board to learn their websites, and never writes them. Its control page listens only on your own computer. It takes commands only from its built-in Keybard, keybard.svalboard.com and the preview site next.keybard.svalboard.com, and each change needs a per-session token.
 
 ## Updating
 
@@ -41,7 +56,15 @@ Paranoid mode is a separate way to run Keybard Overlay, for people who want Keyb
 
 ## Linux and macOS
 
-Linux: copy the web build to `companion/overlay-host/web`, then run `bash companion/overlay-host/start-linux.sh`. On Wayland, placement, stacking and click-through depend on the compositor.
+Linux: copy the web build to `companion/overlay-host/web`, then run `bash companion/overlay-host/start-linux.sh`. To build the self-contained Linux test package (an AppImage and a `.tar.gz` with their own Python and Qt), see `packaging/linux/build.sh`; the tester's instructions are `packaging/linux/README-LINUX.md`. On Wayland, placement, stacking and click-through depend on the compositor.
+
+The host exposes a per-user toggle command while it is running. For Sway, add this to `~/.config/sway/config`. Use the path to `keybard-overlay` in the extracted package, or the AppImage itself:
+
+```text
+bindsym --release Ctrl+Shift+F12 exec --no-startup-id "/path/to/KeybardOverlay/keybard-overlay" --toggle
+```
+
+For a source checkout, use `python3 /path/to/keybard/companion/overlay-host/toggle.py` instead. Reload Sway's configuration after adding the binding. Either command can be assigned in another Linux desktop's global-shortcut settings. Remove the Sway binding with `unbindsym --release Ctrl+Shift+F12`; Keybard Overlay itself never edits the compositor config.
 
 macOS: see [macOS](#macos) below.
 
@@ -127,6 +150,12 @@ This makes `dist/KeybardOverlay-Windows.zip`, a local test build. It isn't signe
 ```sh
 npm test
 PYTHONPATH=companion/overlay-host python3 -m unittest discover -s companion/overlay-host/tests -v
+```
+
+To try a build next to an installed Keybard Overlay without touching it, give it its own instance name and port: `--instance` keeps its settings, lock and browser data in a separate folder (`Keybard Host <name>`), so it never asks the installed one to quit.
+
+```sh
+python -m keybard_host --instance apptest --port 5190 --no-open
 ```
 
 These don't cover moving the window, focus, click-through, fullscreen, or live layer and held-key changes on real hardware. Check those by hand.
