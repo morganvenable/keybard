@@ -1,7 +1,8 @@
 // The physical pointing renderer: one shared WebGL2 context draws every ball and
 // touchpad on the page into its own 2D canvas. Ported from the round 5 design
 // prototype (pointing-review-5/app.js). Without WebGL2 (or if the shader fails),
-// a still 2D stand-in is drawn and nothing is said about it.
+// a still 2D stand-in is drawn and nothing is said about it. The stand-in also
+// shows while the shader compiles (see setup).
 
 import { FS, VS } from "./shader";
 import { BALLS, bodyAt, coatAt, GLASS, GROUND, spkAt, type BallId } from "./materials";
@@ -30,6 +31,11 @@ type U = Record<string, WebGLUniformLocation | null>;
 interface GLState {
     gl: WebGL2RenderingContext;
     canvas: HTMLCanvasElement;
+    prog: WebGLProgram;
+    /** KHR_parallel_shader_compile, when the browser has it. */
+    parallel: { COMPLETION_STATUS_KHR: number } | null;
+    /** The program linked and its uniforms set up: physical renders can be drawn. */
+    ready: boolean;
     U: U;
     blank: WebGLTexture;
     pearl: Partial<Record<BallId, WebGLTexture>>;
@@ -45,6 +51,14 @@ export function _setWebGLDisabledForTest(disabled: boolean) {
     glState = undefined;
 }
 
+/*
+ * The fragment shader is large. On Windows (ANGLE on Direct3D 11) compiling and
+ * linking it took about 3 s, and a synchronous link blocked the page for all of
+ * it: right after a board connected, the overlay's keys froze and the
+ * trackballs stayed empty until the link finished. With
+ * KHR_parallel_shader_compile the link runs off the page's thread and
+ * drawDevice draws the still stand-in until it is done (shaderPending()).
+ */
 function setup(): GLState | null {
     if (forceFallback || typeof document === "undefined") return null;
     try {
@@ -52,42 +66,80 @@ function setup(): GLState | null {
         canvas.width = canvas.height = GLSIZE;
         const gl = canvas.getContext("webgl2", { premultipliedAlpha: true, alpha: true, antialias: false, preserveDrawingBuffer: true }) as WebGL2RenderingContext | null;
         if (!gl) return null;
+        const parallel = gl.getExtension("KHR_parallel_shader_compile") as { COMPLETION_STATUS_KHR: number } | null;
         const sh = (type: number, src: string) => {
             const s = gl.createShader(type)!;
             gl.shaderSource(s, src); gl.compileShader(s);
-            if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s) ?? "shader");
             return s;
         };
         const prog = gl.createProgram()!;
-        gl.attachShader(prog, sh(gl.VERTEX_SHADER, VS));
-        gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, FS));
+        const vs = sh(gl.VERTEX_SHADER, VS), fs = sh(gl.FRAGMENT_SHADER, FS);
+        gl.attachShader(prog, vs);
+        gl.attachShader(prog, fs);
         gl.linkProgram(prog);
-        if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog) ?? "link");
-        gl.useProgram(prog);
-        const buf = gl.createBuffer();
-        gl.bindBuffer(gl.ARRAY_BUFFER, buf);
-        gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
-        const loc = gl.getAttribLocation(prog, "aPos");
-        gl.enableVertexAttribArray(loc);
-        gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
-        const U: U = {};
-        const n = gl.getProgramParameter(prog, gl.ACTIVE_UNIFORMS) as number;
-        for (let i = 0; i < n; i++) { const info = gl.getActiveUniform(prog, i); if (info) U[info.name] = gl.getUniformLocation(prog, info.name); }
-        ["uPat", "uPhoto", "uMcD", "uMcS", "uMcR", "uGlassTex"].forEach((k, i) => { if (U[k]) gl.uniform1i(U[k], i); });
-        const state: GLState = { gl, canvas, U, blank: null as unknown as WebGLTexture, pearl: {}, matcap: {} };
-        state.blank = makeTex(state, 1, 1, new Uint8Array([128, 128, 128, 255]));
-        for (let i = 0; i < 6; i++) { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, state.blank); }
         canvas.addEventListener("webglcontextlost", () => { glState = undefined; });
-        return state;
+        const state: GLState = { gl, canvas, prog, parallel, ready: false, U: {}, blank: null as unknown as WebGLTexture, pearl: {}, matcap: {} };
+        return finish(state) === "failed" ? null : state;
     } catch (e) {
         if (import.meta.env?.DEV) console.warn("Pointing renderer: WebGL setup failed", e);
         return null;
     }
 }
 
+/**
+ * Completes the program once its link is done. "pending": still compiling (only
+ * with KHR_parallel_shader_compile; without it this waits for the link).
+ */
+function finish(state: GLState): "ready" | "pending" | "failed" {
+    if (state.ready) return "ready";
+    const { gl, prog, parallel } = state;
+    if (parallel && !gl.getProgramParameter(prog, parallel.COMPLETION_STATUS_KHR)) return "pending";
+    if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
+        if (import.meta.env?.DEV) {
+            const shaders = (gl.getAttachedShaders(prog) ?? []).map((x) => gl.getShaderInfoLog(x)).filter(Boolean);
+            console.warn("Pointing renderer: shader failed", gl.getProgramInfoLog(prog), ...shaders);
+        }
+        return "failed";
+    }
+    gl.useProgram(prog);
+    const buf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+    const loc = gl.getAttribLocation(prog, "aPos");
+    gl.enableVertexAttribArray(loc);
+    gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+    const U = state.U;
+    const n = gl.getProgramParameter(prog, gl.ACTIVE_UNIFORMS) as number;
+    for (let i = 0; i < n; i++) { const info = gl.getActiveUniform(prog, i); if (info) U[info.name] = gl.getUniformLocation(prog, info.name); }
+    ["uPat", "uPhoto", "uMcD", "uMcS", "uMcR", "uGlassTex"].forEach((k, i) => { if (U[k]) gl.uniform1i(U[k], i); });
+    state.blank = makeTex(state, 1, 1, new Uint8Array([128, 128, 128, 255]));
+    for (let i = 0; i < 6; i++) { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, state.blank); }
+    state.ready = true;
+    return "ready";
+}
+
 function getGL(): GLState | null {
     if (glState === undefined) glState = setup();
+    if (glState && !glState.ready && finish(glState) === "failed") glState = null;
     return glState;
+}
+
+/**
+ * Starts compiling the shader ahead of the first device (Keybard Overlay, at
+ * page load), so a board that connects later shows its trackballs at once.
+ * With KHR_parallel_shader_compile this costs the page nothing.
+ */
+export function warmUpRenderer(): void {
+    getGL();
+}
+
+/**
+ * True while the shader still compiles: drawDevice drew the stand-in, and the
+ * caller should draw again on a later frame to get the physical render.
+ */
+export function shaderPending(): boolean {
+    const s = getGL();
+    return !!s && !s.ready;
 }
 
 /** Whether the physical renderer is available (false: the still stand-in is drawn). */
@@ -156,7 +208,8 @@ function matcaps(s: GLState, theme: Theme): WebGLTexture[] {
 
 /**
  * Draws one device into `canvas` (square, px x px device pixels). Returns false
- * when it drew the still stand-in instead of the physical render.
+ * when it drew the still stand-in instead of the physical render (no WebGL, or
+ * the shader still compiling: see shaderPending).
  */
 export function drawDevice(canvas: HTMLCanvasElement, px: number, spec: DrawSpec, theme: Theme): boolean {
     px = Math.max(2, Math.min(GLSIZE, Math.round(px)));
@@ -164,7 +217,7 @@ export function drawDevice(canvas: HTMLCanvasElement, px: number, spec: DrawSpec
     const ctx = canvas.getContext("2d");
     if (!ctx) return false;
     const s = getGL();
-    if (!s) { drawStill(ctx, px, spec, theme); return false; }
+    if (!s || !s.ready) { drawStill(ctx, px, spec, theme); return false; }
     const { gl, U } = s;
     const set3 = (k: string, hex: string) => { if (U[k]) gl.uniform3fv(U[k], lin(hex)); };
     const set1 = (k: string, v: number) => { if (U[k]) gl.uniform1f(U[k], v); };

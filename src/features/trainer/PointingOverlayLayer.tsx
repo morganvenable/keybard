@@ -25,6 +25,17 @@ interface Props {
     factors?: PointingFactors | null;
 }
 
+/**
+ * The Overlay draws its trackballs and touchpads at most this many frames a
+ * second, and the ball or pad itself at 1 device px per CSS px (the pills stay
+ * sharp). The Overlay is a transparent window over everything: on Windows each
+ * frame it shows costs CPU in Qt and Chromium, and a rolling ball at 60 fps
+ * and full resolution kept about half a core busy. Keybard's own view is not
+ * affected.
+ */
+export const OVERLAY_POINTING_FPS = 30;
+export const OVERLAY_POINTING_PIXEL_RATIO = 1;
+
 const kindOf = (v: unknown): HandKind => (v === 'trackball' || v === 'touchpad' ? v : null);
 
 /** Where the OverlaySurface SVG puts key unit (0, 0) and how big a unit is, in window px. */
@@ -113,6 +124,8 @@ export function PointingOverlayLayer({ keys, pointing, config, look, feed: demoF
                         otherKind={kinds[side === 'left' ? 'right' : 'left'] === 'trackball' ? 'ball' : kinds[side === 'left' ? 'right' : 'left'] ? 'pad' : null}
                         ghost={ghost}
                         host
+                        maxFps={OVERLAY_POINTING_FPS}
+                        maxPixelRatio={OVERLAY_POINTING_PIXEL_RATIO}
                         onMoved={s => setMoving(v => (v === s ? v : s))}
                     />
                 );

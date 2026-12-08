@@ -7,6 +7,7 @@ import type { Appearance } from './core';
 import { adaptKeys, keyPad, type Backdrop } from './adaptiveContrast';
 import './trainer.css';
 import { PointingOverlayLayer } from './PointingOverlayLayer';
+import { warmUpRenderer } from '@/components/pointing-viz/webgl/renderer';
 export default function HostOverlay() {
     const { state } = useHost({ overlay: true });
     const [changed, setChanged] = useState<Set<number>>(new Set());
@@ -16,6 +17,12 @@ export default function HostOverlay() {
         try { return surfaceKeys(state.board, state.active, state.default ?? state.config.manualDefault, state.config.hands, overlayLayoutFor(state.config.layoutId, state.osLayout), state.modifiers, { shifted: state.config.shiftedLegends, altgr: state.config.altgrLegends }); }
         catch { return []; }
     }, [state?.board, state?.valid, state?.active, state?.default, state?.config.manualDefault, state?.config.hands, state?.config.layoutId, state?.osLayout?.available, state?.osLayout?.layoutId, state?.config.shiftedLegends, state?.config.altgrLegends, state?.modifiers?.shift, state?.modifiers?.capsLock, state?.modifiers?.altgr]);
+    // The pointing devices' shader takes seconds to compile on Windows: start it
+    // before a board connects (it runs off the page's thread).
+    useEffect(() => {
+        const timer = setTimeout(warmUpRenderer, 300);
+        return () => clearTimeout(timer);
+    }, []);
     useEffect(() => {
         document.documentElement.style.background = 'transparent'; document.body.style.background = 'transparent';
         document.body.style.margin = '0'; document.body.style.overflow = 'hidden';
