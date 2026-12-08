@@ -10,6 +10,16 @@ from .app_sender import AppSender
 from ..site_rules import site_rules
 
 
+def moving(motion):
+    """Whether a pointing read shows motion, a touch, or Velocity Scroll held."""
+    if (motion.get('velocityScroll') or {}).get('held'): return True
+    for side in ('left', 'right'):
+        hand = motion.get(side) or {}
+        if hand.get('dx') or hand.get('dy') or hand.get('touchValid') or hand.get('fingers') or hand.get('contacts'):
+            return True
+    return False
+
+
 class DeviceWorker(QThread):
     pressed = Signal(object)
     state = Signal(object)
@@ -52,6 +62,12 @@ class DeviceWorker(QThread):
 
     # About 60 reads a second; the firmware counts motion only while someone reads within 1.5 s.
     POINTING_INTERVAL = .016
+    # After POINTING_SETTLE seconds without motion or a touch, about 20 reads a second until the
+    # next: the first movement after a rest is drawn up to 50 ms later, and nothing is lost (the
+    # board adds up the motion between reads). Reading 60 times a second while nothing moves was
+    # the largest part of the Overlay's CPU use at rest.
+    POINTING_IDLE = .05
+    POINTING_SETTLE = 1.0
     # Watching only (the overlay draws no pointing): enough to tell the board is in use. Only on
     # firmware that keeps the Overlay's own motion counts, so Keybard's are never taken.
     WATCH_INTERVAL = .25
@@ -101,6 +117,11 @@ class DeviceWorker(QThread):
         return True
 
     RULES_INTERVAL = 5.0
+    # A layer state or held keys the same as last sent go to the Host again only this often: it
+    # blanks a board after 0.6 s without a layer state and drops held keys after 0.5 s. Sending
+    # every read (about 60 a second while the overlay is on screen) kept the Host's Qt thread busy
+    # doing nothing.
+    RESEND = .2
 
     def read_sites(self, reader):
         """Read the board's rules for their sites. A failed read keeps the last ones."""
@@ -157,10 +178,12 @@ class DeviceWorker(QThread):
                 self.reload_event.set()
                 refresh_after, refresh_failures = 0.0, 0
                 pointing_next, pointing_supported = 0.0, True
+                pointing_moved = self.clock()
                 settle_next = 0.0
                 rules_next = 0.0
                 sending = True  # App Layers was on at the last foreground send
                 schedule = PollScheduler(self.clock())
+                sent_state, sent_pressed = (None, -1.0), (None, -1.0)  # (what, when) last emitted
                 retry = .5
                 while not self.stop_event.is_set():
                     if self.reload_event.is_set():
@@ -204,7 +227,9 @@ class DeviceWorker(QThread):
                     if schedule.due(now):
                         # Timed from the read's start, so round trips don't stretch the interval.
                         snapshot = reader.layer_snapshot()
-                        self.state.emit(snapshot)
+                        if snapshot != sent_state[0] or now - sent_state[1] >= self.RESEND:
+                            self.state.emit(snapshot)
+                            sent_state = (snapshot, now)
                         positions = None
                         if schedule.reads_matrix(now) and generation != unavailable_generation:
                             try:
@@ -214,7 +239,9 @@ class DeviceWorker(QThread):
                                 self.pressed.emit((generation, None, time.monotonic()))
                                 unavailable_generation = generation
                             else:
-                                self.pressed.emit((generation, positions, time.monotonic()))
+                                if (generation, positions) != sent_pressed[0] or now - sent_pressed[1] >= self.RESEND:
+                                    self.pressed.emit((generation, positions, time.monotonic()))
+                                    sent_pressed = ((generation, positions), now)
                         schedule.done(snapshot, positions, now)
                     # A half that hadn't reported its pointing module at the profile read, or
                     # reported none in the first 35 s (the firmware probes again until 30 s after
@@ -226,7 +253,7 @@ class DeviceWorker(QThread):
                     watching = (not self.pointing_enabled and self.pointing_watch
                                 and reader.feature_flags2 & POINTING_MOTION_READERS_FLAG2)
                     if (self.pointing_enabled or watching) and pointing_supported and self.clock() >= pointing_next:
-                        pointing_next = self.clock() + (self.WATCH_INTERVAL if watching else self.POINTING_INTERVAL)
+                        read_at = self.clock()
                         motion = None
                         try:
                             motion = reader.pointing_motion()
@@ -235,7 +262,11 @@ class DeviceWorker(QThread):
                         if not reader.feature_flags2 & POINTING_MOTION_FLAG2:
                             pointing_supported = False  # older firmware: still devices, nothing said
                         if motion is not None:
+                            if moving(motion): pointing_moved = read_at
                             self.pointing.emit(motion)
+                        resting = read_at - pointing_moved >= self.POINTING_SETTLE
+                        pointing_next = read_at + (self.WATCH_INTERVAL if watching
+                                                   else self.POINTING_IDLE if resting else self.POINTING_INTERVAL)
                     if self.app_rules and self.clock() >= rules_next:
                         rules_next = self.clock() + self.RULES_INTERVAL
                         self.read_sites(reader)

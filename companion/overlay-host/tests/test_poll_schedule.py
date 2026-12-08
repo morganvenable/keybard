@@ -303,6 +303,57 @@ class ReadLoopTests(unittest.TestCase):
         self.assertTrue(any(s.startswith('Disconnected') for s in statuses))
         self.assertEqual(len(FakeReader.instances), 2)                     # connected again
 
+    def test_an_unchanged_state_reaches_the_host_only_every_resend_interval(self):
+        # The overlay on screen reads about 60 times a second; the Host needs a still state
+        # only often enough not to blank the board (0.6 s) or drop held keys (0.5 s).
+        states, presses = [], []
+        self.worker.state.connect(lambda s: states.append(CLOCK.t))
+        self.worker.pressed.connect(lambda p: presses.append((CLOCK.t, p[1])))
+        self.worker.set_press_tracking(True, layer=True)
+        held = frozenset({(1, 2)})
+        original = FakeReader.pressed_keys
+
+        def pressed_keys(reader):
+            original(reader)
+            return held if 103.0 <= CLOCK.t < 103.5 else NONE
+        with mock.patch.object(FakeReader, 'pressed_keys', pressed_keys):
+            log = self.run_loop(6.0)
+        self.assertGreater(len(self.reads(log, 'layer', 4, 6)) / 2, 50)          # still read fast
+        quiet = [t for t in states if 104.0 <= t < 106.0]
+        self.assertLessEqual(len(quiet), 2 / self.worker.RESEND + 1)             # but sent ~5 times a second
+        self.assertLessEqual(max(b - a for a, b in zip(quiet, quiet[1:])), self.worker.RESEND + HELD_IDLE + .01)
+        # A key pressed and let go reaches the Host at the first read that sees it.
+        down = next(t for t, p in presses if p == held)
+        self.assertLess(down - 103.0, HELD_IDLE + .01)
+        up = next(t for t, p in presses if t > down and p == NONE)
+        self.assertLess(up - 103.5, FAST + .01)
+
+    def test_pointing_is_read_every_frame_while_it_moves_and_slower_at_rest(self):
+        still = dict(valid=True, dx=0, dy=0, touchValid=False, fingers=0)
+
+        class PointingReader(FakeReader):
+            def __init__(self, device, cancelled=lambda: False):
+                super().__init__(device, cancelled)
+                self.feature_flags2 = worker_module.POINTING_MOTION_FLAG2
+
+            def pointing_motion(self):
+                self.took('pointing', self.RTT)
+                rolling = 103.0 <= CLOCK.t < 104.0
+                return dict(sniper=False, boost=False, elapsedMs=16, left=still, right=dict(still, dx=3 if rolling else 0))
+        motions = []
+        with mock.patch.object(worker_module, 'SvalReader', PointingReader):
+            self.worker.pointing.connect(lambda m: motions.append(CLOCK.t))
+            self.worker.set_press_tracking(False)
+            self.worker.set_pointing_tracking(True)
+            log = self.run_loop(8.0)
+        rate = lambda a, b: len(self.reads(log, 'pointing', a, b)) / (b - a)
+        self.assertAlmostEqual(rate(1.5, 3.0), 1 / self.worker.POINTING_IDLE, delta=3)    # at rest: ~20/s
+        self.assertGreater(rate(3.1, 4.0), 50)                                           # rolling: ~60/s
+        first = self.reads(log, 'pointing', 3.0, 4.0)[0]
+        self.assertLessEqual(first - 103.0, self.worker.POINTING_IDLE + .01)             # noticed within 50 ms
+        self.assertGreater(rate(4.1, 4.9), 50)                                           # still fast for a second
+        self.assertAlmostEqual(rate(5.5, 8.0), 1 / self.worker.POINTING_IDLE, delta=3)    # then at rest again
+
     def test_stop_ends_the_loop_at_once_even_while_idle(self):
         self.worker.set_press_tracking(False)
         stopped_at = []
