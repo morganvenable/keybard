@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { SETTINGS, SETTINGS_CATEGORIES } from "@/contexts/SettingsContext";
 import { BALL_GLOSS, BALL_SPARKLE, BALLS, bodyAt, coatAt, LIGHTNESS_DEFAULT, MAT_ORDER, SPARKLE_DEFAULT, spkAt } from "@/components/pointing-viz/webgl/materials";
-import { _setWebGLDisabledForTest, drawDevice, rotFromEuler, unpremultiplyFlipped, webglAvailable } from "@/components/pointing-viz/webgl/renderer";
+import { _setWebGLDisabledForTest, drawDevice, rotFromEuler, shaderPending, unpremultiplyFlipped, webglAvailable } from "@/components/pointing-viz/webgl/renderer";
 import { demoReport, pointingDemoFromSearch } from "@/features/pointing-demo";
 import { freeCircle, MM_PER_U, placeDevice, placedKeyRects, type KeyRect } from "@/utils/pointing-geometry";
 import { drawPills, type PillItem } from "@/components/pointing-viz/overlay-draw";
@@ -272,5 +272,50 @@ describe("pointing renderer readback (Keybard Host's software-composited overlay
         const clear = new Uint8ClampedArray(4);
         unpremultiplyFlipped(new Uint8Array([0, 0, 0, 0]), clear, px);
         expect(Array.from(clear)).toEqual([0, 0, 0, 0]);
+    });
+});
+
+describe("renderer while the shader compiles (KHR_parallel_shader_compile)", () => {
+    afterEach(() => { _setWebGLDisabledForTest(false); vi.restoreAllMocks(); });
+
+    it("draws the stand-in without waiting for the link, then the physical render once it is done", () => {
+        const COMPLETION = 0x91b1, LINK = 0x8b82;
+        let done = false;
+        const asked: number[] = [];
+        const fakeGL = new Proxy({ COMPLETION_STATUS_KHR: COMPLETION, LINK_STATUS: LINK, ACTIVE_UNIFORMS: 0x8b86 } as Record<string, unknown>, {
+            get: (t, k) => {
+                if (typeof k !== "string") return undefined;
+                if (k in t) return t[k];
+                if (k === "getExtension") return (name: string) => (name === "KHR_parallel_shader_compile" ? { COMPLETION_STATUS_KHR: COMPLETION } : null);
+                if (k === "getProgramParameter") return (_p: unknown, what: number) => {
+                    asked.push(what);
+                    if (what === COMPLETION) return done;
+                    if (what === LINK) return true;
+                    return 0;
+                };
+                return () => ({});
+            },
+        });
+        vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(((kind: string) => (kind === "webgl2" ? fakeGL : null)) as never);
+        _setWebGLDisabledForTest(false);
+        const calls: string[] = [];
+        const ctx = new Proxy({}, {
+            get: (_t, k) => (k === "createRadialGradient" ? () => ({ addColorStop: () => {} }) : typeof k === "string" ? (..._a: unknown[]) => { calls.push(k); } : undefined),
+            set: () => true,
+        }) as unknown as CanvasRenderingContext2D;
+        const canvas = { width: 0, height: 0, getContext: () => ctx } as unknown as HTMLCanvasElement;
+        const spec = { kind: "ball" as const, mat: "pearl_blue" as const, M: rotFromEuler(0, 0, 0), view: 1.24, gloss: 0.25, sparkle: 0.75 };
+
+        expect(drawDevice(canvas, 100, spec, "dark")).toBe(false);
+        expect(shaderPending()).toBe(true);
+        expect(calls).toContain("arc"); // the stand-in
+        expect(asked).not.toContain(LINK); // never asked for the link status, which waits for the compile
+
+        done = true;
+        expect(shaderPending()).toBe(false);
+        calls.length = 0;
+        expect(drawDevice(canvas, 100, spec, "dark")).toBe(true);
+        expect(calls).toContain("drawImage");
+        expect(calls).not.toContain("arc");
     });
 });

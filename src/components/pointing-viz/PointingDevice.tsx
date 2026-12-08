@@ -6,7 +6,7 @@ import type { VelocityScrollState } from "@/utils/velocity-scroll";
 import { PAD_COUNTS_PER_HALF } from "@/features/pointing-demo";
 import { ballRollRadians } from "./ball-gearing";
 import { BALLS, type BallId } from "./webgl/materials";
-import { drawDevice, roll, rotFromEuler, type Theme } from "./webgl/renderer";
+import { drawDevice, roll, rotFromEuler, shaderPending, type Theme } from "./webgl/renderer";
 import { drawContact, drawPadReticle, drawPills, drawReticle, type PillColors } from "./overlay-draw";
 import { drawVelocity, FALLBACK_VELOCITY_COLORS, velocityHere, type VelocityColors } from "./velocity-draw";
 import { padFromRelative, syncFingers, type Finger } from "./pad-contacts";
@@ -51,6 +51,16 @@ export interface PointingDeviceProps {
     host?: boolean;
     /** Offset of the layout's origin in CSS px inside the positioned parent. */
     originPx?: { x: number; y: number };
+    /**
+     * Most frames a second the device draws (default: every display frame).
+     * Motion is never dropped: each frame draws the latest state.
+     */
+    maxFps?: number;
+    /**
+     * Most device pixels per CSS px for the ball or pad itself (default 2). The
+     * pills and the reticle keep the display's own ratio.
+     */
+    maxPixelRatio?: number;
     /** Right-click or long press on a trackball. There is no keyboard shortcut. */
     onMenu?: (x: number, y: number) => void;
     /** This hand moved (so it carries Velocity Scroll). */
@@ -88,7 +98,13 @@ export function PointingDevice(props: PointingDeviceProps) {
         dirty: true,
         ovDirty: true,
         raf: 0,
+        /** A later look while the shader compiles (see shaderPending). */
+        retry: 0 as ReturnType<typeof setTimeout> | 0,
+        /** Under maxFps: the timer that draws the next frame. */
+        capWait: 0 as ReturnType<typeof setTimeout> | 0,
         lastT: 0,
+        /** When the last frame drew (maxFps). */
+        lastDraw: -1e9,
         reduce: prefersReducedMotion(),
     });
 
@@ -107,6 +123,7 @@ export function PointingDevice(props: PointingDeviceProps) {
         const frame = (now: number) => {
             s.raf = 0;
             const p = latest.current;
+            s.lastDraw = now;
             const dt = s.lastT ? Math.min(0.05, (now - s.lastT) / 1000) : 0;
             s.lastT = now;
             let busy = false;
@@ -134,15 +151,18 @@ export function PointingDevice(props: PointingDeviceProps) {
                 }
             }
             if (s.dirty && !p.ghost && deviceRef.current) {
-                const dpr = Math.min(typeof window !== "undefined" ? window.devicePixelRatio || 1 : 1, 2);
+                const dpr = Math.min(typeof window !== "undefined" ? window.devicePixelRatio || 1 : 1, p.maxPixelRatio ?? 2);
                 drawDevice(deviceRef.current, p.placement.sizeU * p.unitPx * dpr, {
                     kind: p.placement.kind, mat: p.ball, M: s.M, view: p.placement.view,
                     w: p.placement.w, h: p.placement.h, corner: p.placement.corner, gloss: p.gloss, sparkle: p.sparkle, lightness: p.lightness,
                 }, p.theme);
-                s.dirty = false;
+                // The stand-in while the shader compiles: look again shortly, and draw
+                // the physical render as soon as it can (nothing else may move).
+                s.dirty = shaderPending();
+                if (s.dirty && !s.retry) s.retry = setTimeout(() => { s.retry = 0; wake.current(); }, 100);
             }
             if (s.ovDirty) { drawOverlay(); s.ovDirty = false; }
-            if (busy) s.raf = requestAnimationFrame(frame);
+            if (busy) wake.current();
             else s.lastT = 0;
         };
         const drawOverlay = () => {
@@ -196,15 +216,33 @@ export function PointingDevice(props: PointingDeviceProps) {
                 glass: p.placement.kind === "pad" ? { hw, hh, corner: (p.placement.corner ?? 0.2) * p.unitPx } : undefined,
             });
         };
-        wake.current = () => { if (!s.raf && typeof requestAnimationFrame === "function") s.raf = requestAnimationFrame(frame); };
+        // Under maxFps, frames draw from a timer, never sooner than 1/maxFps after
+        // the last one, and no display frame is asked for: in the Overlay's window
+        // each frame asked for costs Qt and Chromium work, drawn or not. (Skipping
+        // animation frames doesn't do it: their time stamps lag behind, so the
+        // skip check lets only every third through, and the skipped ones still cost.)
+        wake.current = () => {
+            if (s.raf || s.capWait) return;
+            const maxFps = latest.current.maxFps;
+            if (maxFps) {
+                const now = () => (typeof performance !== "undefined" ? performance.now() : Date.now());
+                s.capWait = setTimeout(() => { s.capWait = 0; frame(now()); }, Math.max(0, s.lastDraw + 1000 / maxFps - now()));
+            } else if (typeof requestAnimationFrame === "function") s.raf = requestAnimationFrame(frame);
+        };
         wake.current();
-        return () => { if (s.raf) cancelAnimationFrame(s.raf); s.raf = 0; };
+        return () => {
+            if (s.raf) cancelAnimationFrame(s.raf);
+            if (s.retry) clearTimeout(s.retry);
+            if (s.capWait) clearTimeout(s.capWait);
+            s.capWait = 0;
+            s.raf = 0; s.retry = 0;
+        };
     }, [ovCss, ballPx, hw, hh, reach]);
 
     // Anything that changes the look redraws once.
     useEffect(() => {
         sim.current.dirty = true; sim.current.ovDirty = true; wake.current();
-    }, [props.ball, props.gloss, props.sparkle, props.lightness, props.theme, sizeCss, props.sniper, props.boost, props.velocityHand, props.labels.sniper, props.labels.boost, ghost, props.pillColors.bg, props.pillColors.fg, props.velocityColors?.accent, props.velocityPill, props.otherKind]);
+    }, [props.ball, props.gloss, props.sparkle, props.lightness, props.theme, sizeCss, props.maxPixelRatio, props.sniper, props.boost, props.velocityHand, props.labels.sniper, props.labels.boost, ghost, props.pillColors.bg, props.pillColors.fg, props.velocityColors?.accent, props.velocityPill, props.otherKind]);
 
     // Motion from the feed rolls the ball or moves the fingertip.
     useEffect(() => {
