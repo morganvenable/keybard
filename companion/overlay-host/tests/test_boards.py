@@ -2,6 +2,7 @@
 import json
 import os
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -464,6 +465,90 @@ class HostBoardsTests(unittest.TestCase):
         self.assertEqual(worker.pointing_tracking, (True, False))          # pills on by default; one board: no watch
         self.state.visible = False; self.host.track_pointing(self.host.boards[next(iter(self.host.boards))])
         self.assertEqual(worker.pointing_tracking, (False, False))
+
+    def test_still_pointing_reports_reach_the_overlay_once(self):
+        self.present = [device(MULE, 'Mule')]
+        self.host.scan(); self.read(MULE, pointing={'right': 'trackball'})
+        run = self.host.surface.page().runJavaScript
+        def send(m):
+            self.host.pointing_sent = 0
+            self.emit(self.worker(MULE), 'pointing_motion', m)
+        send(motion(right=still(dx=5)))
+        send(motion())                                     # it stopped: said once
+        sent = run.call_count
+        for _ in range(10): send(motion())                 # 60 a second while nothing moves
+        self.assertEqual(run.call_count, sent)
+        send(motion(sniper=True))                          # a mode changed
+        self.assertEqual(run.call_count, sent + 1)
+        self.assertIn('"sniper":true', run.call_args[0][0])
+        send(motion(sniper=True)); self.assertEqual(run.call_count, sent + 1)
+        send(motion(sniper=True, right=still(dx=1))); self.assertEqual(run.call_count, sent + 2)
+        # A hand set to scroll and Velocity Scroll's settings are modes, not motion.
+        settings = dict(held=False, offsetMm=dict(x=0, y=0))
+        scrolling = dict(motion(sniper=True, left=still(scrolling=True)), velocityScroll=settings)
+        send(scrolling); send(scrolling); send(scrolling)
+        self.assertEqual(run.call_count, sent + 3)       # the stop, in the new mode, once
+        held = dict(scrolling, velocityScroll=dict(settings, held=True))
+        send(held); send(held)
+        self.assertEqual(run.call_count, sent + 5)       # held Velocity Scroll moves on its own
+        sent += 3
+        # A finger resting on a pad keeps being sent: the overlay lifts it otherwise.
+        touch = still(touchValid=True, fingers=1)
+        send(motion(right=touch)); send(motion(right=touch))
+        self.assertEqual(run.call_count, sent + 4)
+        # A reloaded overlay page gets the next report whatever it is.
+        send(motion()); count = run.call_count
+        send(motion()); self.assertEqual(run.call_count, count)
+        self.host.pointing_idle = None
+        send(motion()); self.assertEqual(run.call_count, count + 1)
+
+    def test_boards_are_looked_for_off_the_qt_thread(self):
+        import threading
+        threads, done = [], threading.Event()
+        def found(hid):
+            threads.append(threading.current_thread().name); return list(self.present)
+        host = self.host
+        host.scanning = host.scan_again = host.scan_slow_logged = False
+        host.scan_started = 0.0
+        host.SCAN_SLOW = main.Host.SCAN_SLOW
+        for name in ('request_scan', 'scan_finished'): setattr(host, name, getattr(main.Host, name).__get__(host))
+        results = []
+        host.scan_done = SimpleNamespace(emit=lambda value: (results.append(value), done.set()))
+        with mock.patch.object(main, 'candidates', found):
+            host.request_scan()
+            host.request_scan()                            # while one runs: once more after it
+            self.assertTrue(done.wait(5))
+        self.assertEqual(threads, ['board-scan'])
+        self.assertTrue(host.scan_again)
+        self.assertEqual(host.boards, {})                  # nothing applied off this thread
+        done.clear()
+        with mock.patch.object(main, 'candidates', found):
+            host.scan_finished(results[0])
+            self.assertTrue(done.wait(5))                  # the request made during the scan
+        self.assertEqual(len(host.boards), 3)
+        host.scan_finished(OSError('HID busy'))
+        self.assertEqual(len(host.boards), 3)
+        self.assertIn('HID busy', self.state.status)
+
+    def test_a_held_up_scan_is_logged_once_with_where_it_waits(self):
+        import threading
+        release, logged = threading.Event(), []
+        host = self.host
+        host.scanning = host.scan_again = host.scan_slow_logged = False
+        host.scan_started = 0.0
+        host.SCAN_SLOW = 0.0
+        for name in ('request_scan', 'scan_finished'): setattr(host, name, getattr(main.Host, name).__get__(host))
+        host.scan_done = SimpleNamespace(emit=lambda value: None)
+        def stuck(hid):
+            release.wait(5); return []
+        with mock.patch.object(main, 'candidates', stuck), mock.patch.object(main, 'log', logged.append):
+            host.request_scan()
+            time.sleep(.05)
+            host.request_scan(); host.request_scan()
+            release.set()
+        self.assertEqual(len(logged), 1)
+        self.assertIn('Looking for boards has taken', logged[0])
+        self.assertIn('stuck', logged[0])                  # the stack shows the call that waits
 
 
 

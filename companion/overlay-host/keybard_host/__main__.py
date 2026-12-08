@@ -34,7 +34,7 @@ from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon, QWidget, QTo
 from PySide6.QtWebEngineWidgets import QWebEngineView
 from PySide6.QtWebEngineCore import QWebEnginePage, QWebEngineSettings, QWebEngineScript
 from .device.protocol import candidates, hid_backend
-from .device.worker import DeviceWorker
+from .device.worker import DeviceWorker, moving
 from .boards import Board, Follower, composite, device_keys, kinds, lent_sides, motion_used
 from .state import BALL_NAMES, DEFAULT_BALL, DEFAULTS, EFFECTS, PRESETS, HostState, serialize_profile
 from .host_pointing import demo_motion
@@ -375,6 +375,8 @@ class Host(QObject):
     # Site rules: the address bar was read (on its own thread); decide the app again at once.
     site_read = Signal()
     gnome_done = Signal(bool, str)
+    # Looking for boards (scan): the HID list, read on its own thread; or the error.
+    scan_done = Signal(object)
 
     def __init__(self, app, assets, state, port, remote_origins=(), paranoid=False, page=None, log_app_rules=False, only_boards=None):
         super().__init__()
@@ -498,8 +500,16 @@ class Host(QObject):
         self.foreground_hook = ForegroundHook(lambda: self.poll_foreground())
         self.foreground_timer = QTimer(self); self.foreground_timer.timeout.connect(self.poll_foreground); self.foreground_timer.start(250)
         self.timer = QTimer(self); self.timer.timeout.connect(self.tick); self.timer.start(100)
-        self.scan_timer = QTimer(self); self.scan_timer.timeout.connect(self.scan); self.scan_timer.start(2500)
-        QTimer.singleShot(0, self.scan)
+        # Listing HID devices takes about 0.1 s, and a device that doesn't answer (seen after the
+        # computer wakes) can hold it up for seconds or more: never on this thread (request_scan).
+        self.scanning = self.scan_again = False
+        self.scan_started = 0.0
+        self.scan_slow_logged = False
+        self.scan_done.connect(self.scan_finished)
+        self.scan_timer = QTimer(self); self.scan_timer.timeout.connect(self.request_scan); self.scan_timer.start(2500)
+        QTimer.singleShot(0, self.request_scan)
+        from . import watchdog
+        self.watchdog = watchdog.start(self)
         self.surface.windowHandle().screenChanged.connect(lambda screen: QTimer.singleShot(0, self.size_surface))
         app.aboutToQuit.connect(self.shutdown)
 
@@ -529,6 +539,7 @@ class Host(QObject):
     def renderer_loaded(self, ok):
         self.published_layout = -1
         self.published_state = None
+        self.pointing_idle = None  # a new page has no motion state: send the next report whatever it is
         if ok: self.publish_state()
         else: log('overlay page did not load')
 
@@ -751,15 +762,46 @@ class Host(QObject):
     # The reader class for each board; tests swap in a fake.
     Worker = DeviceWorker
 
-    def scan(self):
-        """Find every Svalboard: start a reader for each new one, let go of the ones unplugged."""
+    # A scan running longer than this is logged once, with where it is stuck.
+    SCAN_SLOW = 10.0
+
+    def request_scan(self):
+        """Look for boards on a thread of its own; scan_finished() takes the result here.
+        One at a time: a request during a scan runs once that scan ends."""
+        if self.scanning:
+            self.scan_again = True
+            slow = time.monotonic() - self.scan_started
+            if slow > self.SCAN_SLOW and not self.scan_slow_logged:
+                self.scan_slow_logged = True
+                from .watchdog import stacks
+                log(f'Looking for boards has taken {slow:.0f} s: listing HID devices is held up '
+                    f'(a device not answering). Where:\n{stacks(only="board-scan")}')
+            return
+        self.scanning, self.scan_again = True, False
+        self.scan_started, self.scan_slow_logged = time.monotonic(), False
+
+        def look():
+            try: found = candidates(hid_backend())
+            except Exception as e: found = e  # noqa: BLE001 - reported by scan()
+            self.scan_done.emit(found)
+        threading.Thread(target=look, name='board-scan', daemon=True).start()
+
+    def scan_finished(self, found):
+        self.scanning = False
+        if self.scan_slow_logged: log(f'Looking for boards answered again after {time.monotonic() - self.scan_started:.0f} s')
+        self.scan(found)
+        if self.scan_again: self.request_scan()
+
+    def scan(self, found=None):
+        """Start a reader for each Svalboard found (the HID list from request_scan's thread;
+        read here when not given), let go of the ones unplugged."""
         try:
-            hid = hid_backend()
-            found = candidates(hid)
+            if found is None: found = candidates(hid_backend())
+            if isinstance(found, BaseException): raise found
             only = getattr(self, 'only_boards', None)
             if only is not None: found = [d for d in found if d.get('serial_number') in only]
             self.devices = device_keys(found)
-        except (OSError, ValueError) as e:
+        except (OSError, ValueError, ImportError) as e:
             with self.state.lock: self.state.status = f'Could not enumerate boards: {e}'
             return
         for key in [k for k in self.boards if k not in self.devices]:
@@ -818,7 +860,7 @@ class Host(QObject):
         except OSError: pass
         if self.paused is not None:
             self.paused = None
-            self.scan()
+            self.scan(list(self.devices.values()))  # the boards last found; no HID listing here
         self.follow()
 
     def disconnect(self):
@@ -877,7 +919,7 @@ class Host(QObject):
                     try: state.save()
                     except OSError: pass
         if changed:
-            self.pointing_pending = None; self.pointing_sides = {}
+            self.pointing_pending = None; self.pointing_sides = {}; self.pointing_idle = None
             for board in self.boards.values(): self.track_pointing(board); self.track_polling(board)
             self.size_surface()
             self.publish_state()
@@ -1052,7 +1094,7 @@ class Host(QObject):
         elif op == 'practice':
             with self.state.lock:
                 self.state.practice_hidden = value['hidden']; self.state.practice_target = value['target']; self.state.practice_at = time.monotonic()
-        elif op == 'scan': self.scan()
+        elif op == 'scan': self.request_scan()
         elif op == 'connect': self.auto_connect = True; self.connect(value['id'])
         elif op == 'disconnect':
             self.disconnect()
@@ -1156,7 +1198,10 @@ class Host(QObject):
         config = self.state.config
         now = time.monotonic()
         if now - self.pointing_sent < .015: return
-        self.pointing_sent, self.pointing_pending = now, None
+        self.pointing_pending = None
+        if idle_motion(pending, getattr(self, 'pointing_idle', None)): return
+        self.pointing_idle = idle_key(pending)
+        self.pointing_sent = now
         if self.state.visible and (config['showPointing'] or config['pointingPills']):
             self.surface.page().runJavaScript("window.dispatchEvent(new CustomEvent('keybard-host-pointing',{detail:" + json.dumps(pending, separators=(',', ':')) + "}))")
 
@@ -1199,6 +1244,23 @@ class Host(QObject):
         for worker in workers: worker.stop()
         for worker in workers: worker.wait(5000)
         self.server.shutdown(); self.server.server_close(); self.controls.close(); self.surface.close(); self.tray.hide()
+
+
+def idle_key(pending):
+    """What a pointing report says apart from its timing, when nothing moves or is touched;
+    None for one with motion, a touch or Velocity Scroll held. Modes (sniper, boost, a hand
+    set to scroll, Velocity Scroll's settings) are part of what it says."""
+    if moving(pending): return None
+    return json.dumps({k: v for k, v in pending.items() if k != 'elapsedMs'}, sort_keys=True, separators=(',', ':'))
+
+
+def idle_motion(pending, last_idle):
+    """Whether this report can be left out: nothing moves, nothing is touched, and the overlay
+    was last sent exactly this. Boards are read about 60 times a second while the overlay draws
+    their pointing devices; sending each still report too woke the overlay page 60 times a second
+    for nothing. The first still report after motion is still sent, so the page sees it stop."""
+    key = idle_key(pending)
+    return key is not None and key == last_idle
 
 
 LINUX_PROBLEMS = {
