@@ -328,6 +328,18 @@ class ReadLoopTests(unittest.TestCase):
         up = next(t for t, p in presses if t > down and p == NONE)
         self.assertLess(up - 103.5, FAST + .01)
 
+    def test_a_new_layout_gets_its_layer_state_at_once_changed_or_not(self):
+        # The Host ignores layer states while a layout loads; the first one after it counts.
+        states = []
+        self.worker.state.connect(lambda s: states.append(CLOCK.t))
+        self.worker.set_press_tracking(True, layer=True)
+        def refresh_after_a_send():                                         # the next resend 0.2 s away
+            CLOCK.events.append((states[-1] + .02, self.worker.refresh))
+        with mock.patch.object(FakeReader, 'PROFILE', .05):                 # a quick refresh
+            log = self.run_loop(6.0, [(4.5, refresh_after_a_send)])
+        loaded = next(t for k, t in log if k == 'profile' and t > 104) + .05
+        self.assertLess(min(t for t in states if t >= loaded) - loaded, FakeReader.RTT + .001)
+
     def test_pointing_is_read_every_frame_while_it_moves_and_slower_at_rest(self):
         still = dict(valid=True, dx=0, dy=0, touchValid=False, fingers=0)
 

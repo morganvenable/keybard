@@ -196,6 +196,7 @@ class DeviceWorker(QThread):
                         reader.checkpoint()
                         self.profile.emit(profile)
                         schedule.read_now(self.clock())  # the new layout's layer state at once
+                        sent_state = sent_pressed = (None, -1.0)  # and sent, changed or not
                         mode = "automatic defaults" if reader.feature_flags & DEFAULT_LAYER_STATE_FLAG else "manual default (older firmware)"
                         self.status.emit(f"Connected · Sval v{version} · layout read from board; {mode}")
                     elif self.refresh_event.is_set() and self.clock() >= refresh_after:
@@ -218,6 +219,7 @@ class DeviceWorker(QThread):
                             reader.checkpoint()
                             self.profile.emit(profile)
                             schedule.read_now(self.clock())
+                            sent_state = sent_pressed = (None, -1.0)
                             self.status.emit(f"Connected · Sval v{version} · layout refreshed from board")
                     with self.press_lock:
                         enabled, watch, layer, generation = (self.press_enabled, self.press_watch,
