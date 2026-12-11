@@ -585,6 +585,28 @@ class BallLookTests(unittest.TestCase):
         again = HostState(self.path); again.board = self.state.board
         self.assertEqual(again.pointing_look(serial=DAILY), look)                     # times are kept too
 
+    def test_choosing_one_hands_ball_leaves_the_other_hand_alone(self):
+        with mock.patch('keybard_host.state.time.time', return_value=100.0):
+            self.state.set_board_ball(DAILY, 'right', 'pearl_blue')
+        with mock.patch('keybard_host.state.time.time', return_value=200.0):
+            self.state.set_pointing_look({'uid': '42', 'left': 'black', 'right': 'red'})
+        before = self.state.pointing_look(serial=DAILY)
+        self.assertEqual((before['left'], before['right']), ('black', 'red'))
+        with mock.patch('keybard_host.state.time.time', return_value=300.0):
+            self.state.set_board_ball(DAILY, 'left', 'pearl_white')
+        look = self.state.pointing_look(serial=DAILY)
+        self.assertEqual((look['left'], look['right']), ('pearl_white', 'red'))       # the right ball is untouched
+        again = HostState(self.path); again.board = self.state.board
+        self.assertEqual(again.pointing_look(serial=DAILY), look)                     # and stays so after a restart
+
+    def test_a_choice_saved_with_one_time_for_both_hands_still_loads(self):
+        self.path.write_text(json.dumps({'boardBalls': {DAILY: {'right': 'pearl_blue', 'at': 100.0}},
+                                         'pointingLooks': {'42': {'left': 'black', 'right': 'red'}}, 'pointingLookTimes': {'42': 50.0}}))
+        state = HostState(self.path); state.board = self.state.board
+        self.assertEqual(state.board_balls[DAILY], {'right': 'pearl_blue', 'at': 100.0, 'rightAt': 100.0})
+        look = state.pointing_look(serial=DAILY)
+        self.assertEqual((look['left'], look['right']), ('black', 'pearl_blue'))
+
     def test_bad_choices_are_refused_or_dropped(self):
         for side, ball in (('middle', 'red'), ('left', 'gold')):
             with self.assertRaises(ValueError): self.state.set_board_ball(DAILY, side, ball)

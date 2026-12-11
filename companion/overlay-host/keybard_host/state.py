@@ -202,7 +202,10 @@ class HostState:
             for serial, choice in list(balls.items())[-REMEMBERED_POINTING_BOARDS:]:
                 if not isinstance(serial, str) or not 1 <= len(serial) <= 128 or not isinstance(choice, dict): continue
                 kept = {side: choice[side] for side in ('left', 'right') if choice.get(side) in BALLS}
-                if kept and type(choice.get('at')) in (int, float): self.board_balls[serial] = dict(kept, at=float(choice['at']))
+                if not kept or type(choice.get('at')) not in (int, float): continue
+                # Each hand's own time (leftAt, rightAt); a Host before those kept one time for both.
+                times = {f'{side}At': float(choice[f'{side}At']) if type(choice.get(f'{side}At')) in (int, float) else float(choice['at']) for side in kept}
+                self.board_balls[serial] = dict(kept, at=float(choice['at']), **times)
         version = saved.get('version', 0)
         if 'config' in saved and type(version) is int and 0 <= version < PREFERENCES_VERSION:
             for migrate in PREFERENCES_MIGRATIONS[version:]: migrate(self.config)
@@ -247,8 +250,10 @@ class HostState:
         if side not in ('left', 'right') or ball not in BALLS or not isinstance(serial, str) or not serial:
             raise ValueError('Unknown ball or hand')
         with self.lock:
-            choice = self.board_balls.pop(serial, {})
-            self.board_balls[serial] = dict(choice, **{side: ball}, at=time.time())
+            choice, now = self.board_balls.pop(serial, {}), time.time()
+            # Each hand keeps its own time, so choosing one hand's ball never makes the other
+            # hand's older Overlay choice win over a later one from Keybard.
+            self.board_balls[serial] = dict(choice, **{side: ball, f'{side}At': now}, at=now)
             while len(self.board_balls) > REMEMBERED_POINTING_BOARDS:
                 self.board_balls.pop(next(iter(self.board_balls)))
             try: self.save()
@@ -265,7 +270,7 @@ class HostState:
         mine = self.board_balls.get(serial, {}) if serial else {}
         look = {}
         for side in ('left', 'right'):
-            ball = mine.get(side) if side in mine and mine['at'] >= sent else keybard.get(side, mine.get(side))
+            ball = mine.get(side) if side in mine and mine.get(f'{side}At', mine['at']) >= sent else keybard.get(side, mine.get(side))
             if ball: look[side] = ball
         return dict(look, gloss=BALL_GLOSS, sparkle=BALL_SPARKLE)
 
