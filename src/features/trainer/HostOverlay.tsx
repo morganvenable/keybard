@@ -3,7 +3,7 @@ import { OverlaySurface, type SurfaceKey } from './OverlaySurface';
 import { useHost } from './host';
 import { overlayLayoutFor } from '@/lib/autoLegends';
 import { surfaceKeys } from './useSurfaceKeys';
-import type { Appearance } from './core';
+import { geometry, type Appearance } from './core';
 import { adaptKeys, keyPad, type Backdrop } from './adaptiveContrast';
 import './trainer.css';
 import { PointingOverlayLayer } from './PointingOverlayLayer';
@@ -17,6 +17,12 @@ export default function HostOverlay() {
         try { return surfaceKeys(state.board, state.active, state.default ?? state.config.manualDefault, state.config.hands, overlayLayoutFor(state.config.layoutId, state.osLayout), state.modifiers, { shifted: state.config.shiftedLegends, altgr: state.config.altgrLegends }); }
         catch { return []; }
     }, [state?.board, state?.valid, state?.active, state?.default, state?.config.manualDefault, state?.config.hands, state?.config.layoutId, state?.osLayout?.available, state?.osLayout?.layoutId, state?.config.shiftedLegends, state?.config.altgrLegends, state?.modifiers?.shift, state?.modifiers?.capsLock, state?.modifiers?.altgr]);
+    // Every key of the board, both hands: the pointing devices are placed among these,
+    // so with one hand shown its device sits where it does with both.
+    const boardKeys = useMemo(() => {
+        if (!state?.valid || !state.board) return [];
+        try { return geometry(state.board); } catch { return []; }
+    }, [state?.board, state?.valid]);
     // The pointing devices' shader takes seconds to compile on Windows: start it
     // before a board connects (it runs off the page's thread).
     useEffect(() => {
@@ -75,5 +81,5 @@ export default function HostOverlay() {
         effect={state.config.effect} duration={state.config.duration} changed={changed}
         held={new Set(state.pressed)} hidden={new Set(state.practiceHidden)} target={state.practiceTarget ?? undefined}
         capitals={state.config.capitalAlphas === true} keyAppearance={keyAppearance} />
-        <PointingOverlayLayer keys={keys} keymap={state.board?.keymap} config={state.config} pointing={(state.board as { pointing?: { left?: string; right?: string } } | null)?.pointing} look={(state as { pointingLook?: unknown }).pointingLook} /></div>;
+        <PointingOverlayLayer keys={keys} hands={state.config.hands} boardKeys={boardKeys} keymap={state.board?.keymap} config={state.config} pointing={(state.board as { pointing?: { left?: string; right?: string } } | null)?.pointing} look={(state as { pointingLook?: unknown }).pointingLook} /></div>;
 }
