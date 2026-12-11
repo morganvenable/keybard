@@ -9,10 +9,19 @@ import { pillLabels, sameFactors, type PointingFactors } from '@/utils/pointing-
 import { hostPointingConfig, hostPointingEvent, hostPointingLook, type HostPointingConfig, type HostPointingLook } from './host-pointing';
 
 export type HandKind = 'trackball' | 'touchpad' | null;
+/** The overlay's Hands setting: which hands' keys it shows. */
+export type OverlayHands = 'Both' | 'Left' | 'Right';
 
 interface Props {
     /** The overlay's keys, in key units (as OverlaySurface draws them). */
     keys: KeyRect[];
+    /** Which hands the overlay shows: a hidden hand's device and pills are not drawn. */
+    hands?: OverlayHands;
+    /**
+     * Every key of the board, both hands, in the same key units as `keys`. A device
+     * is placed among these, so with one hand shown it sits where it does with both.
+     */
+    boardKeys?: KeyRect[];
     /** Each hand's module, from the Host's profile. */
     pointing?: { left?: string | null; right?: string | null } | null;
     config: unknown;
@@ -53,7 +62,7 @@ function surfaceFrame(keys: KeyRect[], w: number, h: number) {
  * it off, only the sniper and boost pills show, centered where the device would
  * be. Motion arrives from the Host as keybard-host-pointing events.
  */
-export function PointingOverlayLayer({ keys, pointing, config, look, feed: demoFeed, modes: demoModes, factors: demoFactors }: Props) {
+export function PointingOverlayLayer({ keys, hands = 'Both', boardKeys, pointing, config, look, feed: demoFeed, modes: demoModes, factors: demoFactors }: Props) {
     const cfg: HostPointingConfig = hostPointingConfig(config);
     const balls: HostPointingLook = hostPointingLook(look);
     const [size, setSize] = useState(() => ({ w: typeof window !== 'undefined' ? window.innerWidth : 1000, h: typeof window !== 'undefined' ? window.innerHeight : 300 }));
@@ -84,20 +93,24 @@ export function PointingOverlayLayer({ keys, pointing, config, look, feed: demoF
     }, [demoFeed, ownFeed]);
 
     const kinds = { left: kindOf(pointing?.left), right: kindOf(pointing?.right) };
+    // Only the hands on show: with Left or Right, the other hand's device and pills are hidden like its keys.
+    const shown = (['left', 'right'] as const).filter(side => hands === 'Both' || hands.toLowerCase() === side);
     const frame = useMemo(() => (keys.length ? surfaceFrame(keys, size.w, size.h) : null), [keys, size.w, size.h]);
-    const rel = useMemo(() => (frame ? keys.map(k => ({ x: k.x - frame.minX, y: k.y - frame.minY, w: k.w, h: k.h })) : []), [keys, frame]);
+    // Placed among the whole board's keys (when given), relative to the drawn keys' origin.
+    const placeAmong = boardKeys?.length ? boardKeys : keys;
+    const rel = useMemo(() => (frame ? placeAmong.map(k => ({ x: k.x - frame.minX, y: k.y - frame.minY, w: k.w, h: k.h })) : []), [placeAmong, frame]);
     // The factors the board reports (through the Host); without them the pills show no number.
     const labels = pillLabels(demoFeed ? demoFactors : factors);
     const pillColors = useMemo(() => pillColorsFromTokens(true), []);
     const velocityColors = useMemo(() => velocityColorsFromTokens(true), []);
     const m = demoModes ?? modes;
 
-    if (!frame || (!kinds.left && !kinds.right) || (!cfg.showPointing && !cfg.pointingPills)) return null;
+    if (!frame || !shown.some(side => kinds[side]) || (!cfg.showPointing && !cfg.pointingPills)) return null;
     const ghost = !cfg.showPointing;
     const velocityAt = (side: 'left' | 'right') => moving === null || !kinds[moving] || moving === side;
     return (
         <div className="pointer-events-none" data-host-pointing={ghost ? 'pills' : 'devices'} style={{ position: 'fixed', inset: 0 }}>
-            {(['left', 'right'] as const).map(side => {
+            {shown.map(side => {
                 const kind = kinds[side];
                 if (!kind) return null;
                 const ball = balls[side] ?? DEFAULT_BALL;

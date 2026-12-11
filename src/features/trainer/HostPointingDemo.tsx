@@ -6,9 +6,9 @@ import { ReportFeed, startDemoFeed } from '@/hooks/usePointingDevices';
 import { getBalls } from '@/services/pointing-look.service';
 import { fileService } from '@/services/file.service';
 import type { KeyboardInfo } from '@/types/keyboard.types';
-import { PRESETS } from './core';
+import { geometry, PRESETS } from './core';
 import { OverlaySurface } from './OverlaySurface';
-import { PointingOverlayLayer } from './PointingOverlayLayer';
+import { PointingOverlayLayer, type OverlayHands } from './PointingOverlayLayer';
 import { surfaceKeys } from './useSurfaceKeys';
 import './trainer.css';
 
@@ -18,7 +18,9 @@ import './trainer.css';
  * with a left touchpad and a right trackball, scripted motion, and the Host's
  * pointing settings from the URL: &showDevices=1|0, &pills=0, &sniper=1, &boost=1,
  * &velocity=1 (Velocity Scroll held), &sniperDiv=N&boostX=N (the factors
- * the simulated board reports; without them the pills show no number).
+ * the simulated board reports; without them the pills show no number),
+ * &hands=Left|Right (the overlay's Hands setting) and &backdrop=light (a light
+ * window behind the overlay).
  */
 export default function HostPointingDemo() {
     const demo = pointingDemo();
@@ -33,17 +35,20 @@ export default function HostPointingDemo() {
     const params = new URLSearchParams(window.location.search);
     const flag = (k: string, dflt: boolean) => (params.has(k) ? !/^(0|false|off|no)$/i.test(params.get(k) ?? '') : dflt);
     const config = { showPointing: flag('showDevices', true), pointingPills: flag('pills', true) };
+    const hands: OverlayHands = params.get('hands') === 'Left' ? 'Left' : params.get('hands') === 'Right' ? 'Right' : 'Both';
+    const light = params.get('backdrop') === 'light';
     const keys = useMemo(() => {
         if (!board) return [];
-        try { return surfaceKeys(board, 1, 1, 'Both'); } catch { return []; }
-    }, [board]);
+        try { return surfaceKeys(board, 1, 1, hands); } catch { return []; }
+    }, [board, hands]);
+    const boardKeys = useMemo(() => (board ? geometry(board) : []), [board]);
     const balls = getBalls(board?.kbid);
     const asKind = (k?: string) => (k === 'trackball' || k === 'touchpad' ? k : null);
     return (
-        <div className="trainer-native-surface" data-host-demo="pointing" style={{ background: 'linear-gradient(135deg, #3a4654 0%, #20262d 60%, #15191d 100%)' }}>
+        <div className="trainer-native-surface" data-host-demo="pointing" style={{ background: light ? 'linear-gradient(135deg, #ffffff 0%, #eef1f4 60%, #dde2e7 100%)' : 'linear-gradient(135deg, #3a4654 0%, #20262d 60%, #15191d 100%)' }}>
             {keys.length > 0 && <OverlaySurface keys={keys} appearance={PRESETS['Outline only']} effect="Off" duration={150}
                 changed={new Set()} held={new Set()} hidden={new Set()} />}
-            {keys.length > 0 && <PointingOverlayLayer keys={keys} keymap={board?.keymap}
+            {keys.length > 0 && <PointingOverlayLayer keys={keys} hands={hands} boardKeys={boardKeys} keymap={board?.keymap}
                 pointing={{ left: asKind(demo?.left), right: asKind(demo?.right) }}
                 config={config} look={balls} feed={feed} modes={{ sniper: !!demo?.sniper, boost: !!demo?.boost }} factors={demo?.factors ?? null} />}
         </div>
