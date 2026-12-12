@@ -4,6 +4,18 @@ Keybard Overlay shows your Svalboard layout as a transparent overlay on your des
 
 This release is a portable ZIP for 64-bit Windows 10 and 11, not a signed installer, and a test build for Linux.
 
+## New in x4.6.11
+
+Goes with Svalboard firmware x4.6.11, and bundles the Keybard that next.keybard.svalboard.com now runs:
+
+- **Lighter on the computer:** the Overlay uses about a third of the processor it did while idle, and no longer freezes while it looks for boards.
+- **Pointing devices:** trackballs draw smoothly and appear right after the board connects.
+- **One hand shown:** only that hand's trackball and its Boost pill are drawn.
+- **Velocity Scroll, one hand shown:** it follows only the hand on show.
+- **Layout imports:** a file with more combos, macros or other entries than the board holds imports up to the board's limit, and the review lists what was left out.
+- **Ball looks:** each trackball keeps its own look; changing one no longer changes the other.
+- **New Windows Overlay, test build:** a smaller, faster Keybard Overlay for Windows. Install it to try it; it takes over from the current Overlay and keeps your settings, and starting the current Overlay again switches back.
+
 ## New in x4.6.10
 
 Goes with Svalboard firmware x4.6.10, and bundles the Keybard that next.keybard.svalboard.com now runs:
