@@ -170,9 +170,9 @@ export function planLayerReorder(kb: KeyboardInfo, order: number[], options: Lay
 
     // App rules and the Auto Mouse layer mask name layers by number, in 16-bit masks.
     const maskLayers = (mask: number) => Array.from({ length: SETTING_MASK_LAYERS }, (_, layer) => layer).filter(layer => (mask >>> layer) & 1);
-    const reachable = (layers: number[], what: string) => {
+    const reachable = (layers: number[], what: string, max = SETTING_MASK_LAYERS - 1) => {
         for (const layer of layers) {
-            if (layer < count && newOf[layer] >= SETTING_MASK_LAYERS) overflow.add(`${name(layer)} can't move to ${newOf[layer]}: ${what} can only name layers 0–${SETTING_MASK_LAYERS - 1}.`);
+            if (layer < count && newOf[layer] > max) overflow.add(`${name(layer)} can't move to ${newOf[layer]}: ${what} can only name layers 0–${max}.`);
         }
     };
     const moveLayer = (layer: number | null): number | null =>
@@ -180,7 +180,8 @@ export function planLayerReorder(kb: KeyboardInfo, order: number[], options: Lay
     const moveMask = (mask: number) => permuteLayerMask(mask, order) & SETTING_MASK;
     if (kb.app_rules) {
         for (const rule of kb.app_rules) {
-            reachable([rule.defaultLayer, rule.frontLayer].filter((layer): layer is number => layer !== null).concat(maskLayers(rule.onMask), maskLayers(rule.offMask)), 'app rules');
+            reachable([rule.defaultLayer, rule.frontLayer].filter((layer): layer is number => layer !== null), 'app rules');
+            reachable([...maskLayers(rule.onMask), ...maskLayers(rule.offMask)], 'app rule layer lists', appMaskMax(count));
         }
         next.app_rules = tally(next.app_rules, 'appRules', rule => ({
             ...rule, defaultLayer: moveLayer(rule.defaultLayer), frontLayer: moveLayer(rule.frontLayer), onMask: moveMask(rule.onMask), offMask: moveMask(rule.offMask),
@@ -190,7 +191,7 @@ export function planLayerReorder(kb: KeyboardInfo, order: number[], options: Lay
     if (mouseEntry) {
         const mask = maskFromData(mouseEntry.data);
         reachable(maskLayers(mask), 'the Auto Mouse layers');
-        // Written after the layer colours below, which rebuild custom_values.
+        // Written after the layer colors below, which rebuild custom_values.
         if (moveMask(mask) !== mask) counts.autoMouseLayers = 1;
     }
     errors.push(...overflow);
@@ -224,7 +225,7 @@ export function planLayerReorder(kb: KeyboardInfo, order: number[], options: Lay
     // QMK's tri-layer keys turn on layers 1–3 by number.
     const triLayer = ['QK_TRI_LAYER_LOWER', 'QK_TRI_LAYER_UPPER'].map(key => KEYMAP[key]?.code).filter(code => code !== undefined);
     const codes = new Set(allKeycodes(kb));
-    if ([1, 2, 3].some(layer => newOf[layer] !== layer) && triLayer.some(code => codes.has(code))) {
+    if ([1, 2, 3].some(layer => layer < count && newOf[layer] !== layer) && triLayer.some(code => codes.has(code))) {
         warnings.push('Tri-layer keys (TL_LOWR, TL_UPPR) always use layers 1, 2 and 3, and this changes which layers those are.');
     }
     // Svalboard's layer toggle keys turn on layers 2–7 by number.
@@ -261,18 +262,25 @@ function maskToData(mask: number, like: number[]): number[] {
     return [mask & 0xFF, (mask >> 8) & 0xFF, ...like.slice(2)];
 }
 
-/** Layers named by app rules and the Auto Mouse layer mask. */
-function settingLayers(kb: KeyboardInfo): number[] {
-    const layers = new Set<number>();
-    const addMask = (mask: number) => { for (let layer = 0; layer < SETTING_MASK_LAYERS; layer++) if ((mask >>> layer) & 1) layers.add(layer); };
+/**
+ * App rule layer lists never hold layer 15, the auto-mouse layer of a 16-layer board: the board
+ * ignores that bit. On bigger boards another layer could move there, and would drop out.
+ */
+const appMaskMax = (count: number) => count > SETTING_MASK_LAYERS ? SETTING_MASK_LAYERS - 2 : SETTING_MASK_LAYERS - 1;
+
+/** Layers named by app rules and the Auto Mouse layer mask, each with the highest number it may move to. */
+function settingLayers(kb: KeyboardInfo, count: number): Map<number, number> {
+    const layers = new Map<number, number>();
+    const add = (layer: number, max: number) => layers.set(layer, Math.min(layers.get(layer) ?? Infinity, max));
+    const addMask = (mask: number, max: number) => { for (let layer = 0; layer < SETTING_MASK_LAYERS; layer++) if ((mask >>> layer) & 1) add(layer, max); };
     for (const rule of kb.app_rules ?? []) {
-        for (const layer of [rule.defaultLayer, rule.frontLayer]) if (layer !== null && Number.isInteger(layer) && layer >= 0) layers.add(layer);
-        addMask(rule.onMask);
-        addMask(rule.offMask);
+        for (const layer of [rule.defaultLayer, rule.frontLayer]) if (layer !== null && Number.isInteger(layer) && layer >= 0) add(layer, SETTING_MASK_LAYERS - 1);
+        addMask(rule.onMask, appMaskMax(count));
+        addMask(rule.offMask, appMaskMax(count));
     }
     const mouse = kb.custom_values?.find(entry => entry.key === AUTOMOUSE_MASK_KEY);
-    if (mouse) addMask(maskFromData(mouse.data));
-    return [...layers];
+    if (mouse) addMask(maskFromData(mouse.data), SETTING_MASK_LAYERS - 1);
+    return layers;
 }
 
 /** Svalboard keys that turn on fixed layers. */
@@ -386,13 +394,13 @@ export function allowedLayerMoves(kb: KeyboardInfo, from: number, fixedLayers: n
         const layer = ((code - field.first) >> field.shift) & field.mask;
         reach.set(layer, Math.min(reach.get(layer) ?? Infinity, field.mask));
     }
-    for (const layer of settingLayers(kb)) reach.set(layer, Math.min(reach.get(layer) ?? Infinity, SETTING_MASK_LAYERS - 1));
+    for (const [layer, max] of settingLayers(kb, count)) reach.set(layer, Math.min(reach.get(layer) ?? Infinity, max));
     for (let to = 0; to < count; to++) {
         if (to === from) continue;
         const newOf = invertLayerOrder(moveLayerOrder(count, from, to));
         if (newOf[pinnedLayer(kb)] !== pinnedLayer(kb)) continue;
         if (fixedLayers.some(layer => layer < count && newOf[layer] !== layer)) continue;
-    if ([...reach].some(([layer, max]) => layer < count && newOf[layer] > max)) continue;
+        if ([...reach].some(([layer, max]) => layer < count && newOf[layer] > max)) continue;
         allowed.add(to);
     }
     return allowed;

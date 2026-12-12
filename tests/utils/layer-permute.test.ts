@@ -3,6 +3,8 @@ import { KEYMAP } from '../../src/constants/keygen';
 import { KEYCODE_NUMBERINGS, LATEST_KEYCODE_VERSION } from '../../src/constants/keycode-numbering';
 import { keyService } from '../../src/services/key.service';
 import { importService } from '../../src/services/import.service';
+import { customValueService } from '../../src/services/custom-value.service';
+import { serializeRecord } from '../../src/services/app-rules';
 import { vi } from 'vitest';
 import type { AppRule, KeyboardInfo } from '../../src/types/keyboard.types';
 import {
@@ -327,6 +329,23 @@ describe('app rules and Auto Mouse layers', () => {
         expect(planLayerReorder(mouse, moveLayerOrder(32, 1, 20)).errors.join(' ')).toMatch(/Auto Mouse/);
         // A layer nothing refers to can still go past 15.
         expect(planLayerReorder(kb, moveLayerOrder(32, 10, 20)).errors).toEqual([]);
+        // On a 32-layer board an app rule's layer list can't take layer 15, whose bit the board ignores.
+        expect(planLayerReorder(kb, moveLayerOrder(32, 1, 15)).errors.join(' ')).toMatch(/app rule layer lists can only name layers 0–14/);
+        expect(allowedLayerMoves(kb, 1).has(15)).toBe(false);
+        // Its front layer alone may.
+        const front = withRules(32);
+        front.app_rules = [rule({ frontLayer: 1 })];
+        front.custom_values = front.custom_values!.filter(v => v.key !== 'id_automouse_layer_mask');
+        expect(planLayerReorder(front, moveLayerOrder(32, 1, 15)).errors).toEqual([]);
+    });
+
+    it('keeps "no layer" and layers past a small board as they are', () => {
+        const kb = board(8);
+        kb.app_rules = [rule({ defaultLayer: null, frontLayer: 0xff, onMask: 0b1000_0000_0000_0010, offMask: 0b0100_0000_0000_0000 })];
+        kb.custom_values!.push({ key: 'id_automouse_layer_mask', channel: 0, valueId: 64, data: [0b0000_0010, 0b1000_0000] });
+        const next = permuteLayers(kb, moveLayerOrder(8, 1, 3));
+        expect(next.app_rules![0]).toEqual(rule({ defaultLayer: null, frontLayer: 0xff, onMask: 0b1000_0000_0000_1000, offMask: 0b0100_0000_0000_0000 }));
+        expect(next.custom_values!.find(v => v.key === 'id_automouse_layer_mask')!.data).toEqual([0b0000_1000, 0b1000_0000]);
     });
 
     it('writes the moved rules and mask to the board', async () => {
@@ -345,6 +364,20 @@ describe('app rules and Auto Mouse layers', () => {
         expect(keys).toContain('app-rules');
         expect(keys).toContain('custom:id_automouse_layer_mask');
         expect(keys).not.toContain('custom:id_automouse_layers_only');
+        // What the writes send: the moved rules and the moved mask.
+        const sent: unknown[][] = [];
+        const setRaw = vi.spyOn(customValueService, 'setRaw').mockImplementation(async (...args) => { sent.push(args); });
+        try {
+            await writes.find(w => w.key === 'custom:id_automouse_layer_mask')!.cb();
+            expect(sent).toEqual([[0, 64, [0b0100, 0]]]);
+        } finally { setRaw.mockRestore(); }
+        // The app rules write sends the record the board stores: the moved rules.
+        expect(serializeRecord(next.app_rules!)).not.toEqual(serializeRecord(kb.app_rules!));
+        expect(serializeRecord(next.app_rules!)).toEqual(serializeRecord([
+            rule({ frontLayer: 2, onMask: 0b0100, offMask: 0b1000 }),
+            rule({ appId: 2, text: 'game', defaultLayer: 1, frontLayer: null, onMask: 0b0010 }),
+            rule({ appId: 3, text: 'mail', defaultLayer: 0, frontLayer: 3 }),
+        ]));
     });
 });
 
