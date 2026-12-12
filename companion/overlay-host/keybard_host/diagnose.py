@@ -112,9 +112,9 @@ def sites_lines():
     from . import gnome
     if gnome.is_gnome_wayland():
         src = source()
-        state = gnome.status(src if isinstance(src, gnome.GnomeFocus) else None)
-        yield f'GNOME extension: {state} (installed version {gnome.installed_version()}, bundled {gnome.bundled_version()})'
-        if state != 'active': yield f'  {gnome.LINES[state]}'
+        extension = gnome.status(src if isinstance(src, gnome.GnomeFocus) else None)
+        yield f'GNOME extension: {extension} (installed version {gnome.installed_version()}, bundled {gnome.bundled_version()})'
+        if extension != 'active': yield f'  {gnome.LINES[extension]}'
     yield f'AT-SPI: {state}' + (f' ({reason})' if reason else '')
 
 

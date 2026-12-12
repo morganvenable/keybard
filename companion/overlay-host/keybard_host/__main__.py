@@ -1199,11 +1199,12 @@ class Host(QObject):
         now = time.monotonic()
         if now - self.pointing_sent < .015: return
         self.pointing_pending = None
+        # Nothing is drawn while hidden or off, so nothing counts as sent: the next report after show goes out.
+        if not (self.state.visible and (config['showPointing'] or config['pointingPills'])): return
         if idle_motion(pending, getattr(self, 'pointing_idle', None)): return
         self.pointing_idle = idle_key(pending)
         self.pointing_sent = now
-        if self.state.visible and (config['showPointing'] or config['pointingPills']):
-            self.surface.page().runJavaScript("window.dispatchEvent(new CustomEvent('keybard-host-pointing',{detail:" + json.dumps(pending, separators=(',', ':')) + "}))")
+        self.surface.page().runJavaScript("window.dispatchEvent(new CustomEvent('keybard-host-pointing',{detail:" + json.dumps(pending, separators=(',', ':')) + "}))")
 
     def start_demo_pointing(self, velocity=False):
         """--demo-pointing: an illustration board with a left touchpad and a right trackball, rolling, sniper on.
