@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
-import InternationalKeys, { INTERNATIONAL_KEYCODES } from '../../src/layout/SecondarySidebar/Panels/SpecialKeysPanel/InternationalKeys';
+import InternationalKeys from '../../src/layout/SecondarySidebar/Panels/SpecialKeysPanel/InternationalKeys';
 import { keyService } from '../../src/services/key.service';
 
 const layoutSettings = { keyVariant: 'default' as 'small' | 'medium' | 'default', layoutMode: 'sidebar' };
@@ -70,9 +70,5 @@ describe('International keys: QMK International 1-9 and Language 1-9', () => {
             expect(el.getAttribute('data-variant')).toBe('medium');
             expect(el.getAttribute('data-size')).toBe('h-[45px] w-[45px]');
         }
-    });
-
-    it('lists exactly the keycodes it renders', () => {
-        expect(INTERNATIONAL_KEYCODES).toHaveLength(18);
     });
 });

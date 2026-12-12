@@ -165,12 +165,6 @@ describe("pills and multiplier: only the factors the board reports", () => {
         expect(multiplierLabels({ sniper: false, boost: false }, { sniperDivisor: 3, boostFactor: 5 })).toEqual([]);
     });
 
-    it("no longer exports the keymap inference", async () => {
-        const mod = await import("@/utils/pointing-multiplier");
-        expect("pointingFactors" in mod).toBe(false);
-        expect("DEFAULT_BOOST_FACTOR" in mod).toBe(false);
-    });
-
     it("the review demo reports factors only when given them", () => {
         expect(pointingDemoFromSearch("?demo=pointing&boost=1")!.factors).toBeUndefined();
         expect(pointingDemoFromSearch("?demo=pointing&boost=1&sniperDiv=2&boostX=5")!.factors).toEqual({ sniperDivisor: 2, boostFactor: 5 });

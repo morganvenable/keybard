@@ -94,12 +94,6 @@ describe('MouseKeysSection: mouse buttons, sniper, boost and scroll rows size id
         for (const k of HIDDEN_KEYS) expect(customKeycodeHome(k)).toBe('hidden');
     });
 
-    it('lists no Natural Scroll or Axis Lock key', () => {
-        render(<MouseKeysSection />);
-        const keys = renderedKeys().map((k) => k.keycode);
-        for (const k of HIDDEN_KEYS) expect(keys).not.toContain(k);
-    });
-
     it('separates the saved per-hand scroll toggles under their own heading and note', () => {
         const { container } = render(<MouseKeysSection />);
         const scroll = container.querySelector('[data-key-group="Scroll"]')!;

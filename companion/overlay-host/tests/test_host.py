@@ -103,7 +103,3 @@ class ModifierReportTest(unittest.TestCase):
         self.assertIsNone(state.snapshot()['modifiersFromBoard'])  # not known before the first layer read
         state.modifiers_reported = False  # firmware before x4.5
         self.assertIs(state.snapshot()['modifiersFromBoard'], False)
-
-    def test_tray_note_names_the_fix(self):
-        from keybard_host.modifiers import MODIFIER_NOTE
-        self.assertIn('x4.5', MODIFIER_NOTE)

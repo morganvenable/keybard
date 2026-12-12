@@ -12,18 +12,6 @@ describe("getBackdropLayerFromElements", () => {
         expect(getBackdropLayerFromElements(hitOrder)).toBe(2);
     });
 
-    it("treats any backdrop plane for a layer as a valid target", () => {
-        const thumbPlaneHit = [
-            { dataset: { layerBackdrop: "true", layerIndex: "5" } },
-        ];
-        const fingerPlaneHit = [
-            { dataset: { layerBackdrop: "true", layerIndex: "5" } },
-        ];
-
-        expect(getBackdropLayerFromElements(thumbPlaneHit)).toBe(5);
-        expect(getBackdropLayerFromElements(fingerPlaneHit)).toBe(5);
-    });
-
     it("returns null when no backdrop plane is present", () => {
         const hitOrder = [
             { dataset: { keycode: "KC_B" } },

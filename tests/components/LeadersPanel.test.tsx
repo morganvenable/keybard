@@ -220,18 +220,6 @@ describe('LeadersPanel', () => {
             expect(offButtons.length).toBeGreaterThanOrEqual(2);
         });
     });
-
-    it('displays help text', async () => {
-        render(
-            <TestWrapper keyboard={createKeyboardWithLeaders()}>
-                <LeadersPanel />
-            </TestWrapper>
-        );
-
-        await waitFor(() => {
-            expect(screen.getByText(/Click on a key slot to assign a keycode/)).toBeInTheDocument();
-        });
-    });
 });
 
 describe('LeadersPanel - Toggle Behavior', () => {

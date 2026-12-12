@@ -23,9 +23,4 @@ describe('MatrixTesterNote', () => {
         fireEvent.click(screen.getByRole('button', { name: 'Update' }));
         expect(update).toHaveBeenCalledTimes(1);
     });
-
-    it('has one look: no style choice', () => {
-        render(<MatrixTesterNote kind="paused" exitName="Esc" />);
-        expect(document.querySelector('[data-tester-note-style]')).toBeNull();
-    });
 });

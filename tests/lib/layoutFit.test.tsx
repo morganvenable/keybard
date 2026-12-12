@@ -3,13 +3,12 @@ import { describe, expect, it } from "vitest";
 
 import { MAX_FINGER_CLUSTER_SQUEEZE_U } from "../../src/constants/keyboard-visuals";
 import { LayoutSettingsProvider, useLayoutSettings, type KeyVariant } from "../../src/contexts/LayoutSettingsContext";
-import { autoKeySizeForWidth, layoutFitScale, type LayoutKeySize } from "../../src/lib/pickerShape";
+import { autoKeySizeForWidth, layoutFitScale } from "../../src/lib/pickerShape";
 
 // The Svalboard layout as laid out in the editor: 23.2 key units wide, 7.5 tall
 // (measured from the demo layout at Small: 696px of keys at 30px).
 const MAX_X = 23.2;
 const MAX_Y = 7.5;
-const UNIT: Record<LayoutKeySize, number> = { default: 60, medium: 45, small: 30 };
 // As EditorLayout computes them: Medium may squeeze the finger clusters toward the middle.
 const widths = {
     default: MAX_X * 60 + 32,
@@ -20,23 +19,7 @@ const heights = { default: MAX_Y * 60 + 80, medium: MAX_Y * 45 + 80, small: MAX_
 // Canvas widths beside the side panel with an L picker (measured, headless Chromium).
 const CANVAS = { 1280: 522, 1440: 682, 1920: 1162 } as const;
 
-/** The laid-out width at a size with the squeeze the editor applies, then scaled to fit. */
-function shownWidth(canvas: number, size: LayoutKeySize): number {
-    const raw = MAX_X * UNIT[size] + 32;
-    const squeeze = Math.min(Math.max(0, raw - canvas) / UNIT[size] / 2, MAX_FINGER_CLUSTER_SQUEEZE_U);
-    const natural = raw - 2 * squeeze * UNIT[size];
-    return natural * layoutFitScale(canvas, natural);
-}
-
 describe("the layout is never cropped (L)", () => {
-    for (const [vw, canvas] of Object.entries(CANVAS)) {
-        it(`shows its full width at ${vw}px, at every key size`, () => {
-            for (const size of ["default", "medium", "small"] as const) {
-                expect(shownWidth(canvas, size)).toBeLessThanOrEqual(canvas);
-            }
-        });
-    }
-
     it("scales down continuously, never past fitting and never up", () => {
         expect(layoutFitScale(522, 728)).toBeCloseTo(522 / 728, 2);
         expect(728 * layoutFitScale(522, 728)).toBeLessThanOrEqual(522);

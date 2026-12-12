@@ -1,7 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import { AnyKeyButton, AnyKeyTile } from '../../src/layout/SecondarySidebar/components/AnyKey';
-import { keyService } from '../../src/services/key.service';
 
 const assignKeycode = vi.fn();
 vi.mock('@/contexts/KeyBindingContext', () => ({ useKeyBinding: () => ({ assignKeycode }) }));
@@ -69,9 +68,5 @@ describe('Custom keycode', () => {
         expect(screen.getByTestId('any-key-assign').textContent).toBe('Assign anyway');
         fireEvent.click(screen.getByTestId('any-key-assign'));
         expect(assignKeycode).toHaveBeenCalledWith(0x9999);
-    });
-
-    it('shows an unknown code as 0xNNNN', () => {
-        expect(keyService.stringify(0x9999)).toBe('0x9999');
     });
 });

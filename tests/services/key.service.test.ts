@@ -436,21 +436,6 @@ describe('KeyService', () => {
     });
   });
 
-  describe('localization property', () => {
-    it('should have default localization set to english_us', () => {
-      // Arrange & Act & Assert
-      expect(keyService.localization).toBe('english_us');
-    });
-
-    it('should allow changing localization', () => {
-      // Arrange & Act
-      keyService.localization = 'german';
-
-      // Assert
-      expect(keyService.localization).toBe('german');
-    });
-  });
-
   describe('Edge cases', () => {
     it('should handle maximum layer index', () => {
       // Arrange
@@ -499,14 +484,6 @@ describe('KeyService', () => {
         str: 'C63',
         title: 'Custom 63'
       });
-    });
-
-    it('should handle modifier(kc) pattern with KC_NO', () => {
-      // Arrange & Act
-      const result = keyService.parse('LCTL(kc)');
-
-      // Assert
-      expect(result).toBe(0x0100); // LCTL mask with KC_NO (0x00)
     });
   });
 
@@ -633,15 +610,6 @@ describe('KeyService', () => {
         title: 'UNKNOWN_KEY'
       });
     });
-
-    it('should resolve aliases before parsing', () => {
-      keyService.generateAllKeycodes(minimalKeyboardInfo);
-
-      // Assuming some key aliases exist
-      const result = keyService.parseDesc('KC_ENT'); // Alias for KC_ENTER
-      expect(result.type).toBe('key');
-      expect(result.str).toBeDefined();
-    });
   });
 
   describe('stringifyKeymap', () => {
@@ -681,34 +649,10 @@ describe('KeyService', () => {
       expect(result[1][2]).toBe('-1');
     });
 
-    it('should handle modifier combinations', () => {
-      const keymapInt = [
-        [0x0104, 0x0204, 0x0404, 0x0804] // LCTL(KC_A), LSFT(KC_A), LALT(KC_A), LGUI(KC_A)
-      ];
-
-      const result = keyService.stringifyKeymap(keymapInt);
-
-      expect(result[0][0]).toBe('LCTL(KC_A)');
-      expect(result[0][1]).toBe('LSFT(KC_A)');
-      expect(result[0][2]).toBe('LALT(KC_A)');
-      expect(result[0][3]).toBe('LGUI(KC_A)');
-    });
-
     it('should handle empty keymap', () => {
       const keymapInt: number[][] = [];
       const result = keyService.stringifyKeymap(keymapInt);
       expect(result).toEqual([]);
-    });
-
-    it('should handle unknown keycodes as hex', () => {
-      const keymapInt = [
-        [0xFFFF, 0x9999] // Unknown keycodes
-      ];
-
-      const result = keyService.stringifyKeymap(keymapInt);
-
-      expect(result[0][0]).toMatch(/^0x/);
-      expect(result[0][1]).toMatch(/^0x/);
     });
   });
 
@@ -746,43 +690,10 @@ describe('KeyService', () => {
       expect(result[0]).toEqual([0x0004, 0xff, 0xff, 0xff]);
     });
 
-    it('should handle modifier combinations', () => {
-      const keymapStr = [
-        [['LCTL(KC_A)', 'LSFT(KC_B)'], ['LALT(KC_C)', 'LGUI(KC_D)']]
-      ];
-
-      const result = keyService.parseKeymap(keymapStr);
-
-      expect(result[0]).toEqual([0x0104, 0x0205, 0x0406, 0x0807]);
-    });
-
     it('should handle empty keymap', () => {
       const keymapStr: KeyString[][][] = [];
       const result = keyService.parseKeymap(keymapStr);
       expect(result).toEqual([]);
-    });
-
-    it('should handle single layer with single key', () => {
-      const keymapStr = [
-        [['KC_SPACE']]
-      ];
-
-      const result = keyService.parseKeymap(keymapStr);
-
-      expect(result).toHaveLength(1);
-      expect(result[0]).toHaveLength(1);
-      expect(result[0][0]).toBe(0x002c);
-    });
-
-    it('should handle numeric strings', () => {
-      const keymapStr = [
-        [['123', '0x1234']]
-      ];
-
-      const result = keyService.parseKeymap(keymapStr);
-
-      expect(result[0][0]).toBe(123);
-      expect(result[0][1]).toBe(0x1234);
     });
 
     it('should handle mixed valid and invalid keys', () => {

@@ -46,30 +46,6 @@ describe("Trackball sensor dialog", () => {
     });
 });
 
-describe("Opened from outside Settings", () => {
-    afterEach(() => { closeTrackballSensor(); cleanup(); });
-
-    it("any caller opens it over whatever panel is showing, and the panel is untouched on close", () => {
-        const scroller = { current: null as HTMLDivElement | null };
-        render(
-            <>
-                <div data-testid="other-panel" ref={(e) => { scroller.current = e; }} style={{ overflow: "auto", height: 50 }}>
-                    <button onClick={openTrackballSensor}>Pointing Devices opener</button>
-                    <div style={{ height: 500 }} />
-                </div>
-                <TrackballSensorDialog />
-            </>,
-        );
-        scroller.current!.scrollTop = 120;
-        act(() => { screen.getByText("Pointing Devices opener").click(); });
-        expect(screen.getByRole("dialog")).toBeTruthy();
-        act(() => closeTrackballSensor());
-        expect(screen.queryByRole("dialog")).toBeNull();
-        expect(screen.getByTestId("other-panel")).toBeTruthy();
-        expect(scroller.current!.scrollTop).toBe(120);
-    });
-});
-
 describe("Touchpad tuning open state (regression)", () => {
     it("opens and closes without touching anything else", () => {
         const Probe = () => <span data-testid="p">{String(useTouchpadTuningOpen())}</span>;

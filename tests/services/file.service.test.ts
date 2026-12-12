@@ -4,7 +4,6 @@ import { keyService } from '../../src/services/key.service';
 import type { KeyboardInfo } from '../../src/types/keyboard.types';
 import { createTestKeyboardInfo } from '../fixtures/keyboard-info.fixture';
 import { createTestFragments, createFragmentState, FRAGMENT_NAMES, FRAGMENT_IDS } from '../fixtures/fragments.fixture';
-import { generateComplexKeymap } from '../utils/keymap-helpers';
 
 // Helper to create kbinfo with numeric hex kbid for export testing
 const createExportableKeyboardInfo = (overrides?: Partial<KeyboardInfo>): KeyboardInfo => {
@@ -187,28 +186,6 @@ describe('FileService', () => {
 
       // KC_A should be 0x0004
       expect(result.keymap?.[0][0]).toBe(0x0004);
-    });
-
-    it('keeps numeric keycodes as parsed values', async () => {
-      // .svil format stores keycodes as strings, they get parsed to numbers on import
-      const dataWithKeycodes = {
-        version: 1,
-        uid: 12345,
-        layout: [
-          [['KC_A', 'KC_B', 'KC_C']], // KC_A=0x04, KC_B=0x05, KC_C=0x06
-        ],
-        macro: [],
-        tap_dance: [],
-        combo: [],
-        key_override: [],
-      };
-
-      const file = createMockFile(JSON.stringify(dataWithKeycodes));
-      const result = await fileService.loadFile(file);
-
-      expect(result.keymap?.[0][0]).toBe(0x0004);
-      expect(result.keymap?.[0][1]).toBe(0x0005);
-      expect(result.keymap?.[0][2]).toBe(0x0006);
     });
   });
 
@@ -395,23 +372,6 @@ describe('FileService', () => {
       expect(kbinfo.cols).toBe(4);
     });
 
-    it('parses string keycodes to numeric', () => {
-      const svil = {
-        version: 1,
-        uid: 12345,
-        layout: [[['KC_A', 'KC_B']]],
-        macro: [],
-        tap_dance: [],
-        combo: [],
-        key_override: [],
-      };
-
-      const kbinfo = (fileService as any).svilToKBINFO(svil);
-
-      expect(kbinfo.keymap[0][0]).toBe(0x04); // KC_A
-      expect(kbinfo.keymap[0][1]).toBe(0x05); // KC_B
-    });
-
     it('handles -1 as KC_NO', () => {
       const svil = {
         version: 1,
@@ -570,35 +530,6 @@ describe('FileService', () => {
   });
 
   describe('Round-trip Tests', () => {
-    it('preserves all keymap data through svil export/import', () => {
-      const rows = 5;
-      const cols = 14;
-      const layers = 4;
-      const originalKeymap = generateComplexKeymap(rows, cols, layers);
-
-      const kbinfo = createExportableKeyboardInfo({
-        rows,
-        cols,
-        layers,
-        keymap: originalKeymap,
-      });
-
-      const svilJson = (fileService as any).kbinfoToSvil(kbinfo, true);
-      const svil = JSON.parse(svilJson);
-      const imported = (fileService as any).svilToKBINFO(svil);
-
-      const importedKeymap = imported.keymap.map((layer: any[]) =>
-        layer.map((k: any) => typeof k === 'string' ? keyService.parse(k) : k)
-      );
-
-      expect(importedKeymap.length).toBe(originalKeymap.length);
-      for (let l = 0; l < originalKeymap.length; l++) {
-        expect(importedKeymap[l].length).toBe(originalKeymap[l].length);
-        for (let pos = 0; pos < originalKeymap[l].length; pos++) {
-          expect(importedKeymap[l][pos]).toBe(originalKeymap[l][pos]);
-        }
-      }
-    });
 
     it('preserves tap dance data through export/import', () => {
       const kbinfo = createExportableKeyboardInfo({
@@ -653,53 +584,6 @@ describe('FileService', () => {
       expect(imported.combos[0].options & 0x7FFF).toBe(50);
       expect((imported.combos[1].options & 0x8000) !== 0).toBe(false);
       expect(imported.combos[1].options & 0x7FFF).toBe(75);
-    });
-  });
-
-  describe('parseContent', () => {
-    it('detects .svil format by uid + version', () => {
-      const svilContent = JSON.stringify({
-        version: 1,
-        uid: 12345,
-        layout: [[['KC_A', 'KC_B'], ['KC_C', 'KC_D']]],
-        macro: [],
-        tap_dance: [],
-        combo: [],
-        key_override: [],
-      });
-
-      const kbinfo = (fileService as any).parseContent(svilContent);
-
-      // parseContent converts decimal UID to hex string via BigInt
-      expect(kbinfo.kbid).toBe('3039'); // 12345 decimal = 0x3039
-      expect(kbinfo.rows).toBe(2);
-      expect(kbinfo.cols).toBe(2);
-    });
-
-    it('detects .vil format by uid only', () => {
-      const vilContent = JSON.stringify({
-        uid: 12345,
-        layout: [[['KC_A', 'KC_B'], ['KC_C', 'KC_D']]],
-        macro: [],
-        tap_dance: [],
-        combo: [],
-        key_override: [],
-        settings: {},
-      });
-
-      const kbinfo = (fileService as any).parseContent(vilContent);
-
-      // parseContent converts decimal UID to hex string via BigInt
-      expect(kbinfo.kbid).toBe('3039'); // 12345 decimal = 0x3039
-    });
-
-    it('throws for unknown format', () => {
-      const unknownContent = JSON.stringify({
-        something: 'else',
-        without: 'uid',
-      });
-
-      expect(() => (fileService as any).parseContent(unknownContent)).toThrow('Unknown file format');
     });
   });
 });

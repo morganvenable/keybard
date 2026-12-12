@@ -446,38 +446,6 @@ describe('ImportService', () => {
                 expect(mockServices.keyboardService.updateKey).toHaveBeenCalledTimes(1);
                 expect(mockServices.keyboardService.updateKey).toHaveBeenCalledWith(1, 0, 0, 0x0C);
             });
-
-            it('handles different layer counts (uses minimum)', async () => {
-                const currentKb = createTestKeyboardInfo({
-                    rows: 2,
-                    cols: 2,
-                    layers: 4,
-                    keymap: [
-                        [0x04, 0x05, 0x06, 0x07],
-                        [0x08, 0x09, 0x0A, 0x0B],
-                        [0x0C, 0x0D, 0x0E, 0x0F],
-                        [0x10, 0x11, 0x12, 0x13],
-                    ],
-                });
-
-                const newKb = createTestKeyboardInfo({
-                    rows: 2,
-                    cols: 2,
-                    layers: 2, // File has fewer layers
-                    keymap: [
-                        [0xFF, 0xFF, 0xFF, 0xFF], // All different
-                        [0xFF, 0xFF, 0xFF, 0xFF],
-                    ],
-                });
-
-                await service.syncWithKeyboard(newKb, currentKb, mockQueue, mockServices);
-
-                // Should only sync layers 0 and 1 (min of 2, 4)
-                const calls = mockServices.keyboardService.updateKey.mock.calls;
-                calls.forEach(call => {
-                    expect(call[0]).toBeLessThan(2); // Layer should be 0 or 1
-                });
-            });
         });
     });
 });

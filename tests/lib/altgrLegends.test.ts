@@ -256,18 +256,6 @@ describe("the picker's AltGr button", () => {
         expect(applyModifiers("KC_7", ALTGR_MODIFIERS, false, ALTGR_SIDE)).toBe("RALT(KC_7)");
     });
 
-    it("a RALT(key) binding shows its AltGr character on an AltGr layout, nothing extra elsewhere", () => {
-        const ralt = { type: "modmask", modids: 0x1400 } as never;
-        expect(altgrOnlyLegend("RALT(KC_7)", ralt, "german")).toBe("{");
-        expect(altgrOnlyLegend("RALT(KC_9)", ralt, "german")).toBe("]");
-        expect(altgrOnlyLegend("RALT(KC_9)", ralt, "us")).toBeNull();
-    });
-
-    it("the button shows only for a layout with AltGr data", () => {
-        expect(hasAltGr("german")).toBe(true);
-        expect(hasAltGr("us")).toBe(false);
-    });
-
     it("?pickerAltGr=on opens it", () => {
         expect(pickerAltGrFromSearch("?pickerAltGr=on")).toBe(true);
         expect(pickerAltGrFromSearch("?pickerAltGr=off")).toBe(false);

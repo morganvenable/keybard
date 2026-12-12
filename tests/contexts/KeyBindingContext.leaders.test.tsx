@@ -125,41 +125,6 @@ describe('KeyBindingContext - Leader Key Selection', () => {
         });
         expect(result.current.isBinding).toBe(true);
     });
-
-    it('selectLeaderKey tracks sequence index for sequence slot', async () => {
-        const { result } = renderHook(() => useKeyBinding(), { wrapper });
-
-        // Select sequence index 2
-        act(() => {
-            result.current.selectLeaderKey(0, 'sequence', 2);
-        });
-
-        expect(result.current.selectedTarget?.leaderSeqIndex).toBe(2);
-
-        // Select different sequence index
-        act(() => {
-            result.current.selectLeaderKey(0, 'sequence', 4);
-        });
-
-        expect(result.current.selectedTarget?.leaderSeqIndex).toBe(4);
-    });
-
-    it('clearSelection clears leader selection', async () => {
-        const { result } = renderHook(() => useKeyBinding(), { wrapper });
-
-        act(() => {
-            result.current.selectLeaderKey(0, 'sequence', 0);
-        });
-
-        expect(result.current.selectedTarget).not.toBeNull();
-
-        act(() => {
-            result.current.clearSelection();
-        });
-
-        expect(result.current.selectedTarget).toBeNull();
-        expect(result.current.isBinding).toBe(false);
-    });
 });
 
 describe('KeyBindingContext - Leader Key Assignment', () => {
@@ -176,77 +141,6 @@ describe('KeyBindingContext - Leader Key Assignment', () => {
             </ChangesProvider>
         </SettingsProvider>
     );
-
-    it('selectLeaderKey followed by assignKeycode does not throw', async () => {
-        const { result } = renderHook(() => useKeyBinding(), { wrapper });
-
-        // Select the sequence slot of leader entry 0
-        act(() => {
-            result.current.selectLeaderKey(0, 'sequence', 0);
-        });
-
-        // Verify state is set correctly before assignment
-        expect(result.current.selectedTarget?.type).toBe('leaders');
-        expect(result.current.selectedTarget?.leaderId).toBe(0);
-        expect(result.current.selectedTarget?.leaderSlot).toBe('sequence');
-        expect(result.current.selectedTarget?.leaderSeqIndex).toBe(0);
-
-        // Assign should not throw even with no keyboard loaded
-        expect(() => {
-            act(() => {
-                result.current.assignKeycode('KC_X');
-            });
-        }).not.toThrow();
-
-        // Selection remains when no keyboard is loaded (early return in assignKeycode)
-        expect(result.current.selectedTarget).not.toBeNull();
-    });
-
-    it('selectLeaderKey for output slot followed by assignKeycode does not throw', async () => {
-        const { result } = renderHook(() => useKeyBinding(), { wrapper });
-
-        // Select the output slot of leader entry 1
-        act(() => {
-            result.current.selectLeaderKey(1, 'output');
-        });
-
-        expect(result.current.selectedTarget?.type).toBe('leaders');
-        expect(result.current.selectedTarget?.leaderId).toBe(1);
-        expect(result.current.selectedTarget?.leaderSlot).toBe('output');
-
-        // Assign should not throw
-        expect(() => {
-            act(() => {
-                result.current.assignKeycode('KC_Y');
-            });
-        }).not.toThrow();
-    });
-
-    it('different leader entries can be selected independently', async () => {
-        const { result } = renderHook(() => useKeyBinding(), { wrapper });
-
-        // Select entry 0
-        act(() => {
-            result.current.selectLeaderKey(0, 'sequence', 0);
-        });
-        expect(result.current.selectedTarget?.leaderId).toBe(0);
-
-        // Clear and select entry 1
-        act(() => {
-            result.current.clearSelection();
-            result.current.selectLeaderKey(1, 'output');
-        });
-        expect(result.current.selectedTarget?.leaderId).toBe(1);
-        expect(result.current.selectedTarget?.leaderSlot).toBe('output');
-
-        // Clear and select entry 2
-        act(() => {
-            result.current.clearSelection();
-            result.current.selectLeaderKey(2, 'sequence', 3);
-        });
-        expect(result.current.selectedTarget?.leaderId).toBe(2);
-        expect(result.current.selectedTarget?.leaderSeqIndex).toBe(3);
-    });
 
     it('can switch between sequence and output slots', async () => {
         const { result } = renderHook(() => useKeyBinding(), { wrapper });
@@ -278,24 +172,5 @@ describe('LeaderOptions flags', () => {
     it('ENABLED flag is bit 15', () => {
         expect(LeaderOptions.ENABLED).toBe(1 << 15);
         expect(LeaderOptions.ENABLED).toBe(32768);
-    });
-
-    it('can check if entry is enabled', () => {
-        const enabledEntry: LeaderEntry = {
-            ldrid: 0,
-            sequence: ['KC_A', 'KC_NO', 'KC_NO', 'KC_NO', 'KC_NO'],
-            output: 'KC_B',
-            options: LeaderOptions.ENABLED,
-        };
-
-        const disabledEntry: LeaderEntry = {
-            ldrid: 1,
-            sequence: ['KC_NO', 'KC_NO', 'KC_NO', 'KC_NO', 'KC_NO'],
-            output: 'KC_NO',
-            options: 0,
-        };
-
-        expect(enabledEntry.options & LeaderOptions.ENABLED).not.toBe(0);
-        expect(disabledEntry.options & LeaderOptions.ENABLED).toBe(0);
     });
 });

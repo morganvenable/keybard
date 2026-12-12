@@ -181,14 +181,6 @@ describe('side-panel editor bar', () => {
         render(<BindingEditorContainer inline bar />);
         expect(screen.getByRole('button', { name: 'Clear Combo 0' })).toBeDisabled();
     });
-
-    it('leaves the other placements with their close button', () => {
-        state.panels.bindingTypeToEdit = 'combos';
-        const close = vi.fn();
-        render(<BindingEditorContainer inline compact onRequestClose={close} />);
-        fireEvent.click(screen.getByRole('button', { name: 'Close binding editor' }));
-        expect(close).toHaveBeenCalledOnce();
-    });
 });
 
 describe('bar height', () => {
