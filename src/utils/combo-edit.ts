@@ -1,4 +1,5 @@
 import { AltRepeatKeyOptions, ComboOptions, LeaderOptions, type AltRepeatKeyEntry, type ComboEntry, type LeaderEntry } from "@/types/keyboard.types";
+import { compactLeaderSequence } from "@/constants/leader-fallback";
 
 const isEmptyKey = (kc: unknown) => kc === undefined || kc === null || kc === "" || kc === "KC_NO" || kc === 0;
 
@@ -30,9 +31,16 @@ const hasSequence = (leader: LeaderEntry | undefined) => !!leader && (leader.seq
  * The same rule for leaders: the first sequence key in a slot that had none
  * turns it on. A sequence leader with no sequence is always off: the firmware
  * reads an enabled entry with an empty sequence as the board's fallback
- * (src/constants/leader-fallback.ts). Mutates and returns `after`.
+ * (src/constants/leader-fallback.ts). Blank sequence slots are closed up, so a
+ * blank key never leaves a gap (the firmware stops a sequence at its first
+ * blank). Mutates and returns `after`.
  */
 export function startNewLeader(before: LeaderEntry | undefined, after: LeaderEntry): LeaderEntry {
+    if (after.sequence) {
+        const keys = compactLeaderSequence(after.sequence);
+        const length = Math.max(after.sequence.length, keys.length);
+        after.sequence = [...keys, ...Array(length - keys.length).fill("KC_NO")];
+    }
     if (!hasSequence(after)) after.options = (after.options ?? 0) & ~LeaderOptions.ENABLED;
     else if (!hasSequence(before) && !isBlankLeader(after)) after.options = (after.options ?? 0) | LeaderOptions.ENABLED;
     return after;

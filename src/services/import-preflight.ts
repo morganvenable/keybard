@@ -1,5 +1,5 @@
 import { LeaderOptions, type KeyboardInfo } from '../types/keyboard.types';
-import { hasLeaderFallback, leaderHasSequence } from '../constants/leader-fallback';
+import { hasLeaderFallback, leaderHasSequence, leaderTimeoutForZero } from '../constants/leader-fallback';
 import { customValueService } from './custom-value.service';
 import { MacroService } from './macro.service';
 import { LabelService, validateLabelText } from './label.service';
@@ -13,7 +13,7 @@ import { getClosestPresetColor } from '../utils/color-conversion';
 import { sameCombo } from '../utils/combo-names';
 import { boardMenuRefs, migrateCustomValues, type SettingReplacement } from './settings-migrate';
 import { customValueLabel, qmkSettingLabel } from '../utils/setting-labels';
-import { VARIABLE_LIMITS, ZERO_REPLACED_SETTINGS, ZERO_SETTINGS_RELEASE } from '../constants/qmk-settings';
+import { LEADER_TIMEOUT_QSID, VARIABLE_LIMITS, ZERO_REPLACED_SETTINGS, ZERO_SETTINGS_RELEASE } from '../constants/qmk-settings';
 import { HAND_KEYS, findMenuItem, hasScrollSpeed, moduleOf, scrollSpeedFromDpi, VIA_LEFT_SCROLL_SPEED, VIA_RIGHT_SCROLL_SPEED } from "../utils/pointing-settings";
 import { NOT_LAYOUT_VALUES } from "../utils/touchpad-tuning";
 import { usableTapdanceTerm } from "../utils/tapdance-term";
@@ -39,11 +39,12 @@ const TABLE_NAMES = { macros: 'macros', combos: 'combos', tapdances: 'tap dances
  * imported as that setting's default, the value x4.3.3 firmware also stores in
  * its place. Each one is listed in the replaced-settings note.
  */
-function replaceZeroSettings(settings: Record<number, number>): SettingReplacement[] {
+function replaceZeroSettings(settings: Record<number, number>, featureFlags5?: number): SettingReplacement[] {
     const replaced: SettingReplacement[] = [];
-    for (const [id, fallback] of Object.entries(ZERO_REPLACED_SETTINGS)) {
+    for (const [id, base] of Object.entries(ZERO_REPLACED_SETTINGS)) {
         const qsid = Number(id);
         if (settings[qsid] !== 0) continue;
+        const fallback = qsid === LEADER_TIMEOUT_QSID ? leaderTimeoutForZero(featureFlags5, base) : base;
         settings[qsid] = fallback;
         const label = qmkSettingLabel(qsid);
         replaced.push({ from: `${label}: 0`, to: String(fallback), release: ZERO_SETTINGS_RELEASE });
@@ -143,7 +144,9 @@ export function prepareImport(file: KeyboardInfo, current?: KeyboardInfo): Impor
         const supported = hasLeaderFallback(current.feature_flags5);
         let kept = false, dropped = false;
         next.leaders = next.leaders.map((entry) => {
-            if (!entry || !(entry.options & LeaderOptions.ENABLED) || leaderHasSequence(entry) || !entry.output || entry.output === 'KC_NO') return entry;
+            if (!entry || !(entry.options & LeaderOptions.ENABLED) || leaderHasSequence(entry)) return entry;
+            // An enabled entry with no sequence and no output does nothing: it goes off.
+            if (!entry.output || entry.output === 'KC_NO') return { ...entry, options: entry.options & ~LeaderOptions.ENABLED };
             if (supported && !kept) { kept = true; return entry; }
             dropped = true;
             return { ...entry, options: entry.options & ~LeaderOptions.ENABLED };
@@ -207,7 +210,7 @@ export function prepareImport(file: KeyboardInfo, current?: KeyboardInfo): Impor
     // Settings a firmware release replaced land on their replacement, either way round.
     // Per-board settings that aren't layout (the touchpad mode) are never imported.
     const migrated = migrateCustomValues((file.custom_values ?? []).filter(entry => !NOT_LAYOUT_VALUES.includes(entry.key)), boardRefs);
-    replaced = [...replaceZeroSettings(next.settings), ...limited, ...migrated.replaced];
+    replaced = [...replaceZeroSettings(next.settings, current.feature_flags5), ...limited, ...migrated.replaced];
     // Layer colors are custom values on the board; the file loader keeps them in layer_colors.
     const layerColorValues = (file.layer_colors ?? []).flatMap((color, layer) =>
         color && layer < (current.layers ?? 0) ? [{ key: `id_layer${layer}_color`, channel: 0, valueId: 0, data: [color.hue, color.sat] }] : []);

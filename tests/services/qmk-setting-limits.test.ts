@@ -18,6 +18,7 @@ const board = (overrides: Partial<KeyboardInfo> = {}): KeyboardInfo => ({
 const EIGHT_BIT = [10, 12, 13, 15, 16, 17]; // uint8_t mk_* variables
 const TEN_MS_UNITS = [9, 14]; // stored in ms, applied as a uint8_t of 10 ms units
 const TAP_COUNTS = [5, 20]; // compared with a 4-bit tap count that stops at 15
+const SIGNED_TIMERS = [28]; // Leader's deadline is a signed 16-bit timer difference
 
 // The minimums before this change: none of them moves.
 const MINIMUMS: Record<number, number> = { 5: 0, 9: 0, 10: 1, 12: 0, 13: 0, 14: 0, 15: 0, 16: 0, 17: 0, 20: 0 };
@@ -28,7 +29,7 @@ describe('setting ranges stop at what the firmware variable holds', () => {
         for (const qsid of TEN_MS_UNITS) expect(settingRange(qsid).max, `QSID ${qsid}`).toBe(2550);
         for (const qsid of TAP_COUNTS) expect(settingRange(qsid).max, `QSID ${qsid}`).toBe(15);
         for (const [qsid, limit] of Object.entries(VARIABLE_LIMITS)) expect(settingRange(Number(qsid)).max, `QSID ${qsid}`).toBe(limit);
-        expect(Object.keys(VARIABLE_LIMITS).map(Number).sort((a, b) => a - b)).toEqual([...EIGHT_BIT, ...TEN_MS_UNITS, ...TAP_COUNTS].sort((a, b) => a - b));
+        expect(Object.keys(VARIABLE_LIMITS).map(Number).sort((a, b) => a - b)).toEqual([...EIGHT_BIT, ...TEN_MS_UNITS, ...TAP_COUNTS, ...SIGNED_TIMERS].sort((a, b) => a - b));
     });
 
     it('keep every minimum: fast settings stay allowed', () => {
