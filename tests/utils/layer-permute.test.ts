@@ -4,7 +4,7 @@ import { KEYCODE_NUMBERINGS, LATEST_KEYCODE_VERSION } from '../../src/constants/
 import { keyService } from '../../src/services/key.service';
 import { importService } from '../../src/services/import.service';
 import { vi } from 'vitest';
-import type { KeyboardInfo } from '../../src/types/keyboard.types';
+import type { AppRule, KeyboardInfo } from '../../src/types/keyboard.types';
 import {
     allowedLayerMoves, defaultLayerCandidates, describeLayerReorder, invertLayerOrder, layerGapTarget, moveLayerOrder, permuteLayerMask, permuteLayers,
     planLayerReorder, withLayerColorValues,
@@ -235,5 +235,130 @@ describe('dragging between tabs', () => {
         const moves = allowedLayerMoves(wide, 3);
         expect(moves.has(15)).toBe(true);
         expect(moves.has(16)).toBe(false);
+    });
+});
+
+describe('app rules and Auto Mouse layers', () => {
+    const rule = (over: Partial<AppRule> = {}): AppRule => ({ appId: 1, defaultLayer: null, frontLayer: null, onMask: 0, offMask: 0, flags: 0, text: 'code', ...over });
+    const maskOf = (kb: KeyboardInfo) => {
+        const data = kb.custom_values!.find(v => v.key === 'id_automouse_layer_mask')!.data;
+        return data.length === 1 ? data[0] : data[0] | (data[1] << 8);
+    };
+    function withRules(layers = 16): KeyboardInfo {
+        const kb = board(layers);
+        kb.feature_flags5 = 1;
+        kb.app_layers_enabled = true;
+        kb.app_rules = [
+            rule({ frontLayer: 1, onMask: 0b0010, offMask: 0b1000 }),
+            rule({ appId: 2, text: 'game', defaultLayer: 2, frontLayer: null, onMask: 0b0100 }),
+            rule({ appId: 3, text: 'mail', defaultLayer: 0, frontLayer: 3 }),
+        ];
+        kb.custom_values!.push({ key: 'id_automouse_layers_only', channel: 0, valueId: 63, data: [1] });
+        kb.custom_values!.push({ key: 'id_automouse_layer_mask', channel: 0, valueId: 64, data: [0b0010, 0] });
+        return kb;
+    }
+
+    it('moves app rule layers with their layers when one layer moves', () => {
+        // Layer 1 ("Code") moves to 2; layer 2 drops to 1.
+        const next = permuteLayers(withRules(), moveLayerOrder(16, 1, 2));
+        expect(next.app_rules).toEqual([
+            rule({ frontLayer: 2, onMask: 0b0100, offMask: 0b1000 }),
+            rule({ appId: 2, text: 'game', defaultLayer: 1, frontLayer: null, onMask: 0b0010 }),
+            rule({ appId: 3, text: 'mail', defaultLayer: 0, frontLayer: 3 }),
+        ]);
+    });
+
+    it('moves the Auto Mouse layer mask with its layers', () => {
+        const next = permuteLayers(withRules(), moveLayerOrder(16, 1, 2));
+        expect(maskOf(next)).toBe(0b0100);
+        expect(next.custom_values!.find(v => v.key === 'id_automouse_layer_mask')!.data).toEqual([0b0100, 0]);
+        expect(next.custom_values!.find(v => v.key === 'id_automouse_layers_only')!.data).toEqual([1]);
+    });
+
+    it('reads and writes a mask stored as one number (older files)', () => {
+        const kb = withRules();
+        kb.custom_values!.find(v => v.key === 'id_automouse_layer_mask')!.data = [0b1_0000_0010];
+        const next = permuteLayers(kb, moveLayerOrder(16, 8, 0));
+        expect(next.custom_values!.find(v => v.key === 'id_automouse_layer_mask')!.data).toEqual([0b0000_0101]);
+    });
+
+    it('handles a swap and a multi-step move', () => {
+        const swap = permuteLayers(withRules(), [0, 3, 2, 1, ...Array.from({ length: 12 }, (_, i) => i + 4)]);
+        expect(swap.app_rules![0]).toEqual(rule({ frontLayer: 3, onMask: 0b1000, offMask: 0b0010 }));
+        expect(swap.app_rules![2]).toEqual(rule({ appId: 3, text: 'mail', defaultLayer: 0, frontLayer: 1 }));
+        expect(maskOf(swap)).toBe(0b1000);
+        // 1 → 6 shifts 2..6 down by one.
+        const far = permuteLayers(withRules(), moveLayerOrder(16, 1, 6));
+        expect(far.app_rules!.map(r => [r.defaultLayer, r.frontLayer, r.onMask, r.offMask])).toEqual([
+            [null, 6, 1 << 6, 1 << 2], [1, null, 0b0010, 0], [0, 2, 0, 0],
+        ]);
+        expect(maskOf(far)).toBe(1 << 6);
+        // Two moves in a row: 1 → 6, then 6 → 0 (Code ends on layer 0's old slot).
+        const twice = permuteLayers(far, moveLayerOrder(16, 6, 0));
+        expect(twice.app_rules![0].frontLayer).toBe(0);
+        expect(twice.app_rules![0].onMask).toBe(0b0001);
+        expect(maskOf(twice)).toBe(0b0001);
+    });
+
+    it('undo (the inverse order) restores the rules and the mask', () => {
+        const kb = withRules();
+        for (const order of [moveLayerOrder(16, 1, 2), moveLayerOrder(16, 1, 9), moveLayerOrder(16, 12, 0)]) {
+            expect(permuteLayers(permuteLayers(kb, order), invertLayerOrder(order))).toEqual(kb);
+        }
+    });
+
+    it('counts the rules and the mask in the confirmation', () => {
+        const plan = planLayerReorder(withRules(), moveLayerOrder(16, 1, 2));
+        expect(plan.counts.appRules).toBe(2);
+        expect(plan.counts.autoMouseLayers).toBe(1);
+        expect(describeLayerReorder(plan, layer => `L${layer}`).at(-1)).toBe('Updates 2 app rules, the Auto Mouse layers so they still reach the same layers.');
+        // A move that touches neither leaves them out.
+        const quiet = planLayerReorder(withRules(), moveLayerOrder(16, 8, 9));
+        expect(quiet.counts.appRules).toBe(0);
+        expect(quiet.counts.autoMouseLayers).toBe(0);
+    });
+
+    it('refuses a move that takes an app rule or Auto Mouse layer past layer 15', () => {
+        const kb = withRules(32);
+        expect(planLayerReorder(kb, moveLayerOrder(32, 1, 20)).errors.join(' ')).toMatch(/app rule/i);
+        expect([...allowedLayerMoves(kb, 1)].every(to => to <= 15)).toBe(true);
+        const mouse = withRules(32);
+        mouse.app_rules = [];
+        expect(planLayerReorder(mouse, moveLayerOrder(32, 1, 20)).errors.join(' ')).toMatch(/Auto Mouse/);
+        // A layer nothing refers to can still go past 15.
+        expect(planLayerReorder(kb, moveLayerOrder(32, 10, 20)).errors).toEqual([]);
+    });
+
+    it('writes the moved rules and mask to the board', async () => {
+        const kb = withRules();
+        kb.menus = [{ label: 'Pointing', content: [
+            { label: 'Auto Mouse Layer', type: 'toggle', content: ['id_automouse_layers_only', 0, 63] },
+            { label: 'Layers Without Auto Mouse', type: 'range', options: [0, 0xffff, 1], content: ['id_automouse_layer_mask', 0, 64] },
+        ] }] as any;
+        const next = permuteLayers(kb, moveLayerOrder(16, 1, 2));
+        const writes: Array<{ key: string; cb: () => Promise<void> }> = [];
+        const keyboardService = Object.fromEntries(['updateKey', 'updateCombo', 'saveSvil'].map(name => [name, vi.fn()]));
+        const appRulesLink = { tag: 'link' };
+        await importService.syncWithKeyboard(withLayerColorValues(next), withLayerColorValues(kb), async (_desc, cb, metadata) => { writes.push({ key: metadata!.writeKey!, cb }); },
+            { keyboardService, labelService: { saveName: vi.fn() }, appRulesLink } as any);
+        const keys = writes.map(w => w.key);
+        expect(keys).toContain('app-rules');
+        expect(keys).toContain('custom:id_automouse_layer_mask');
+        expect(keys).not.toContain('custom:id_automouse_layers_only');
+    });
+});
+
+describe('Svalboard layer toggle keys', () => {
+    it('warns when SV_TOGGLE keys are in use and layers 2–7 move', () => {
+        const kb = board(16);
+        kb.custom_keycodes = [{ name: 'SV_X', title: '', shortName: '' }, { name: 'SV_TOGGLE_23_67', title: '', shortName: '' }] as any;
+        keyService.generateAllKeycodes(kb);
+        kb.keymap![0][1] = keyService.parse('SV_TOGGLE_23_67');
+        expect(planLayerReorder(kb, moveLayerOrder(16, 2, 9)).warnings.join(' ')).toMatch(/SV_TOGGLE/);
+        expect(planLayerReorder(kb, moveLayerOrder(16, 8, 9)).warnings).toEqual([]);
+        // In a combo output too.
+        kb.keymap![0][1] = KC_TRNS;
+        kb.combos = [{ cmbid: 0, keys: ['KC_A', 'KC_B'], output: 'SV_TOGGLE_23_67', options: 0 }];
+        expect(planLayerReorder(kb, moveLayerOrder(16, 1, 3)).warnings.join(' ')).toMatch(/SV_TOGGLE/);
     });
 });
