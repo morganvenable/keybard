@@ -1084,10 +1084,12 @@ class Host(QObject):
             for board in self.boards.values():
                 board.pressed = []; self.track_pointing(board); self.track_polling(board)
             with self.state.lock: self.state.pressed = []
+            self.pointing_idle = None  # pointing may have been turned on: send the next report whatever it is
             self.size_surface()
         elif op == 'show':
             if value['value']: self.controls.set_collapsed(False)
             self.state.visible = value['value']; self.surface.setVisible(value['value']); self.show_action.setChecked(value['value']); self.controls.setVisible(value['value'])
+            self.pointing_idle = None  # the page mounts its pointing view again on show: send the next report whatever it is
             for board in self.boards.values(): self.track_pointing(board); self.track_polling(board)
         elif op == 'place': self.place()
         elif op == 'quit': QTimer.singleShot(300, self.app.quit)
@@ -1199,8 +1201,11 @@ class Host(QObject):
         now = time.monotonic()
         if now - self.pointing_sent < .015: return
         self.pointing_pending = None
-        # Nothing is drawn while hidden or off, so nothing counts as sent: the next report after show goes out.
-        if not (self.state.visible and (config['showPointing'] or config['pointingPills'])): return
+        # Nothing is drawn while hidden or off, and the page starts its pointing state again on show,
+        # so nothing counts as sent: the next report after show goes out.
+        if not (self.state.visible and (config['showPointing'] or config['pointingPills'])):
+            self.pointing_idle = None
+            return
         if idle_motion(pending, getattr(self, 'pointing_idle', None)): return
         self.pointing_idle = idle_key(pending)
         self.pointing_sent = now

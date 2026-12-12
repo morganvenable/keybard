@@ -90,6 +90,36 @@ class PointingModesAfterHidden(unittest.TestCase):
         forward(self.still(True))   # unchanged and still: not sent again
         self.assertEqual(len(sent), before + 1)
 
+    def test_unchanged_mode_is_sent_again_after_hide_and_show(self):
+        # The page drops its pointing view while hidden and starts at sniper off on show.
+        sent = []
+        host = SimpleNamespace(pointing_pending=None, pointing_sides={}, pointing_source=None,
+                               pointing_sent=0.0, pointing_idle=None,
+                               state=SimpleNamespace(visible=True, config=dict(showPointing=True, pointingPills=True)),
+                               surface=SimpleNamespace(page=lambda: SimpleNamespace(runJavaScript=sent.append)))
+
+        def forward(motion):
+            main.Host.forward_pointing(host, motion)
+            host.pointing_sent = 0.0
+
+        forward(self.still(True))   # shown: sniper on is drawn
+        host.state.visible = False
+        forward(self.still(True))   # a read while hidden: nothing drawn
+        host.state.visible = True
+        before = len(sent)
+        forward(self.still(True))
+        self.assertEqual(len(sent), before + 1)
+        self.assertIn('"sniper":true', sent[-1])
+
+    def test_show_command_resends_the_idle_report(self):
+        # No read at all while hidden: the show command alone clears the idle state.
+        host = SimpleNamespace(pointing_idle=('idle',), boards={}, state=SimpleNamespace(visible=False),
+                               controls=SimpleNamespace(set_collapsed=lambda v: None, setVisible=lambda v: None),
+                               surface=SimpleNamespace(setVisible=lambda v: None),
+                               show_action=SimpleNamespace(setChecked=lambda v: None), publish_state=lambda: None)
+        main.Host.command(host, dict(op='show', value=True))
+        self.assertIsNone(host.pointing_idle)
+
 
 class FakeRule:
     def __init__(self, **fields): self.fields, self.args = fields, {}
