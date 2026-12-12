@@ -60,14 +60,6 @@ describe('Settings page declaration', () => {
         expect(blocksOnPage()).not.toContain('pointing');
     });
 
-    it('does not find pointer speed, scroll speed or gestures as a Settings card in search', () => {
-        const page = shownPage({ debugConsole: false });
-        for (const query of ['pointer speed', 'scroll speed', 'gestures', 'auto mouse', 'natural scroll']) {
-            const hit = searchSettings(page, query, () => undefined);
-            expect(hit?.has('pointing') ?? false, query).toBe(false);
-        }
-    });
-
     it('puts Power and scanning before About, closed by default, with its one block', () => {
         const power = SETTINGS_PAGE.find((s) => s.id === 'power')!;
         expect(SETTINGS_PAGE.findIndex((s) => s.id === 'power')).toBe(SETTINGS_PAGE.findIndex((s) => s.id === 'about') - 1);

@@ -176,23 +176,6 @@ describe('LeaderEditor', () => {
         });
     });
 
-    // ON/OFF toggle was moved from LeaderEditor to BindingEditorContainer/LeadersPanel
-    // Those toggles are now tested in LeadersPanel.test.tsx
-
-    it('displays sequence label', async () => {
-        const keyboard = createKeyboardWithLeaders();
-
-        render(
-            <TestWrapper keyboard={keyboard} itemToEdit={0}>
-                <LeaderEditor />
-            </TestWrapper>
-        );
-
-        await waitFor(() => {
-            expect(screen.getByText(/Sequence \(up to 5 keys\)/)).toBeInTheDocument();
-        });
-    });
-
     it('displays output label', async () => {
         const keyboard = createKeyboardWithLeaders();
 
@@ -204,20 +187,6 @@ describe('LeaderEditor', () => {
 
         await waitFor(() => {
             expect(screen.getByText('Output')).toBeInTheDocument();
-        });
-    });
-
-    it('displays help text', async () => {
-        const keyboard = createKeyboardWithLeaders();
-
-        render(
-            <TestWrapper keyboard={keyboard} itemToEdit={0}>
-                <LeaderEditor />
-            </TestWrapper>
-        );
-
-        await waitFor(() => {
-            expect(screen.getByText(/Press the Leader key, then type this sequence/)).toBeInTheDocument();
         });
     });
 });

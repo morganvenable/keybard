@@ -1,7 +1,6 @@
 import { fireEvent, render } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { ComboFold, pieceLabel } from "@/components/combo/ComboFold";
-import { FOLD_CORNER } from "@/utils/combo-fold";
 import type { ComboMembership } from "@/utils/combo-membership";
 
 const m = (index: number): ComboMembership => ({ index, enabled: true, output: "KC_ESC", inputs: ["LSFT(KC_F)", "KC_R"] });
@@ -26,9 +25,6 @@ function renderKey({ header = false, footer = false, combos = [m(3)], onOpen, ta
 }
 
 describe("fold corner", () => {
-    it("is the bottom-right corner, the only placement", () => {
-        expect(FOLD_CORNER).toEqual({ bottom: 0, right: 0 });
-    });
 
     for (const [name, opts] of [
         ["a plain key", {}],

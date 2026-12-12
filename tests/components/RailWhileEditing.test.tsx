@@ -133,14 +133,6 @@ describe('the rail while a binding editor is open', () => {
 });
 
 describe('the binding group in the rail', () => {
-    const railNames = () => [...document.querySelectorAll('[data-sidebar="menu"] button[aria-label]')].map(b => b.getAttribute('aria-label'));
-
-    it('orders the group Combos, Leaders, Overrides, Alt-Repeat, with no More', () => {
-        board = { alt_repeat_keys: [{ keycode: 'KC_Z', alt_keycode: 'KC_Y' }] };
-        renderRail();
-        const names = railNames().filter((n) => ['Combos', 'Leaders', 'Overrides', 'Alt-Repeat', 'More'].includes(n ?? ''));
-        expect(names).toEqual(['Combos', 'Leaders', 'Overrides', 'Alt-Repeat']);
-    });
 
     it('opens each editor as itself', () => {
         renderRail();

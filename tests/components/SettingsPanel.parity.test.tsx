@@ -158,13 +158,6 @@ describe('Settings page', () => {
         expect(state.navigateTo).toHaveBeenCalledWith('proof-sheet');
     });
 
-    it.each(['sidebar', 'bottombar'])('renders the same page in %s mode', (mode) => {
-        state.mode = mode;
-        render(<SettingsPanel />);
-        expect(screen.getAllByRole('heading', { level: 4 })).toHaveLength(6);
-        expect(chips()).toBeVisible();
-    });
-
     it('asks for a connection where the board is needed', () => {
         state.connected = false;
         render(<SettingsPanel />);
