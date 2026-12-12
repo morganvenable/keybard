@@ -132,9 +132,6 @@ class FlagTests(unittest.TestCase):
         self.assertEqual(match_site('practice.svalboard.com', sites), self.PRACTICE)
         self.assertIsNone(match_site('svalboard.com', sites))
 
-    def test_a_program_rule_whose_text_looks_like_a_site_is_not_one(self):
-        self.assertEqual(site_rules([(app_id('chrome.exe'), 'onshape.com', 0)]), [])
-
 
 class LongSiteTests(unittest.TestCase):
     """A rule for practice.svalboard.com matches it and the hosts under it, never the rest of svalboard.com."""

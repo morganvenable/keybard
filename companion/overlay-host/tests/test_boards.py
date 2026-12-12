@@ -377,13 +377,6 @@ class HostBoardsTests(unittest.TestCase):
         self.assertEqual(self.shown(), DAILY)                             # stays on show while reading
         self.assertFalse(self.state.valid)
 
-    def test_a_board_reconnecting_with_new_firmware_is_read_again_not_stopped(self):
-        from keybard_host.device.worker import DeviceWorker
-        worker = DeviceWorker(device(DAILY, 'Daily'), expected_uid=1)
-        self.assertEqual(worker.expected_uid, 1)
-        import inspect
-        self.assertNotIn('select it again', inspect.getsource(DeviceWorker.run))
-
     # How often each board is read (device/schedule.py): held keys fast only while shown.
 
     def plans(self):

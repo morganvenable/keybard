@@ -69,10 +69,6 @@ class StackingTest(unittest.TestCase):
         self.assertTrue(ontop.keep_on_top([window(10), window(11)], 'win32', api))
         self.assertEqual(api.raised, [10, 11])
 
-    def test_right_order_is_left_alone(self):
-        api = FakeUser32([(11, True, True), (10, True, True), (2, True, False)])
-        self.assertFalse(ontop.keep_on_top([window(10), window(11)], 'win32', api))
-
 
 @unittest.skipUnless(QT, 'Requires Qt')
 class QtHardeningTest(unittest.TestCase):

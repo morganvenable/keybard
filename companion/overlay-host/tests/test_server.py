@@ -15,7 +15,8 @@ from keybard_host.server import paranoid_policy_ok as is_paranoid_page_text
 STRICT = "default-src 'none'; script-src 'sha256-AAAA'; style-src 'unsafe-inline'; connect-src 'self' data: blob:; base-uri 'none'; form-action 'none'"
 PARANOID_PAGE = '<!DOCTYPE html>\n<html lang="en">\n<head>\n<meta charset="UTF-8" />\n<meta http-equiv="Content-Security-Policy" content="{policy}">\n</head><body></body></html>'
 
-class ServerTests(unittest.TestCase):
+class ServerCase(unittest.TestCase):
+    """A running server for each test. It holds no tests, so subclasses do not repeat any."""
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory(); root = Path(self.temp.name)
         (root / 'index.html').write_text('<html lang="en"><body>Keybard</body></html>')
@@ -27,6 +28,9 @@ class ServerTests(unittest.TestCase):
         self.server.shutdown(); self.server.server_close(); self.thread.join(); self.temp.cleanup()
     def post(self, value, headers=None, path='/api/host/command'):
         return urlopen(Request(self.base + path, data=json.dumps(value).encode(), headers=headers or {'X-Keybard-Token': self.state.token, 'Content-Type': 'application/json'}))
+
+
+class ServerTests(ServerCase):
     def test_local_assets_and_authorized_commands(self):
         with urlopen(self.base) as r: self.assertIn(b'data-keybard-host="true"', r.read())
         with self.post({'op': 'show', 'value': False}) as r: self.assertEqual(r.status, 202)
@@ -45,7 +49,7 @@ class ServerTests(unittest.TestCase):
         self.assertEqual(error.exception.code, 409)
 
 
-class RemoteOriginTests(ServerTests):
+class RemoteOriginTests(ServerCase):
     PROD = 'https://keybard.svalboard.com'
 
     def get(self, path, headers):
@@ -145,7 +149,7 @@ class Utf8IndexTests(unittest.TestCase):
             finally:
                 server.shutdown(); server.server_close(); thread.join()
 
-class HardeningTests(ServerTests):
+class HardeningTests(ServerCase):
     def test_pages_and_api_refuse_framing(self):
         for path in ('/', '/api/host/bootstrap'):
             with urlopen(self.base + path) as r:
