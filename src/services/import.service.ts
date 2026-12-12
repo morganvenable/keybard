@@ -57,6 +57,12 @@ export class ImportService {
         // macros_size is required for the macro buffer allocation
         newKb.macros_size = currentKb.macros_size;
 
+        // Table writes stop at what the board holds. The preflight already cut the file's
+        // tables to it and named what was left out; this keeps any other caller from
+        // writing past the end.
+        const room = (count: number | undefined, boardEntries: readonly unknown[], entries: readonly unknown[]) =>
+            Math.min(entries.length, count ?? boardEntries.length);
+
         // 1. Sync Keymap
         // Use hardware dimensions from currentKb for iteration
         if (newKb.keymap && currentKb.keymap) {
@@ -100,11 +106,13 @@ export class ImportService {
         // 2. Sync Macros
         // Compare actions only: macros read from a file and from the board order their fields differently.
         const macroActions = (kb: KeyboardInfo) => JSON.stringify((kb.macros ?? []).map(macro => macro.actions));
-        if (macroActions(newKb) !== macroActions(currentKb)) {
+        const macroKb = newKb.macros && currentKb.macro_count !== undefined && newKb.macros.length > currentKb.macro_count
+            ? { ...newKb, macros: newKb.macros.slice(0, currentKb.macro_count) } : newKb;
+        if (macroActions(macroKb) !== macroActions(currentKb)) {
             await queue(
                 "Update All Macros",
                 async () => {
-                    await services.keyboardService.updateMacros(newKb);
+                    await services.keyboardService.updateMacros(macroKb);
                 },
                 { type: "macro", writeKey: "macros" }
             );
@@ -115,7 +123,7 @@ export class ImportService {
         const currentCombos = currentKb.combos;
 
         if (newCombos && currentCombos) {
-            for (let idx = 0; idx < newCombos.length; idx++) {
+            for (let idx = 0; idx < room(currentKb.combo_count, currentCombos, newCombos); idx++) {
                 const combo = newCombos[idx];
                 const oldCombo = currentCombos[idx];
                 if (entryChanged("combos", combo, oldCombo)) {
@@ -135,7 +143,7 @@ export class ImportService {
         const oldTds = currentKb.tapdances;
 
         if (newTds && oldTds) {
-            for (let idx = 0; idx < newTds.length; idx++) {
+            for (let idx = 0; idx < room(currentKb.tapdance_count, oldTds, newTds); idx++) {
                 const td = newTds[idx];
                 const oldTd = oldTds[idx];
                 if (entryChanged("tapdances", td, oldTd)) {
@@ -151,14 +159,14 @@ export class ImportService {
         }
 
         // 4b. Sync Alt Repeat Keys and Leader sequences
-        for (const [field, kind, label, update] of [
-            ["alt_repeat_keys", "altrepeat", "Alt Repeat Key", "updateAltRepeatKey"],
-            ["leaders", "leader", "Leader", "updateLeader"],
+        for (const [field, kind, label, update, count] of [
+            ["alt_repeat_keys", "altrepeat", "Alt Repeat Key", "updateAltRepeatKey", "alt_repeat_key_count"],
+            ["leaders", "leader", "Leader", "updateLeader", "leader_count"],
         ] as const) {
             const entries = newKb[field];
             const oldEntries = currentKb[field];
             if (!entries || !oldEntries) continue;
-            for (let idx = 0; idx < entries.length; idx++) {
+            for (let idx = 0; idx < room(currentKb[count], oldEntries, entries); idx++) {
                 if (!entryChanged(field, entries[idx], oldEntries[idx])) continue;
                 await queue(
                     `Update ${label} ${idx}`,
@@ -175,7 +183,7 @@ export class ImportService {
         const currentOverrides = currentKb.key_overrides;
 
         if (newOverrides && currentOverrides) {
-            for (let idx = 0; idx < newOverrides.length; idx++) {
+            for (let idx = 0; idx < room(currentKb.key_override_count, currentOverrides, newOverrides); idx++) {
                 const ko = newOverrides[idx];
                 const oldKo = currentOverrides[idx];
                 if (entryChanged("key_overrides", ko, oldKo)) {

@@ -31,7 +31,44 @@ export interface ImportReview {
 }
 
 /** Table names as people say them, for the capacity errors. */
-const TABLE_NAMES = { macros: 'macros', combos: 'combos', tapdances: 'tap dances', key_overrides: 'key overrides', alt_repeat_keys: 'alt-repeat keys', leaders: 'leader sequences' } as const;
+const TABLE_NAMES = { macros: 'macros', combos: 'combos', tapdances: 'tap dances', key_overrides: 'key overrides', alt_repeat_keys: 'alt-repeat keys', leaders: 'leader sequences', app_rules: 'app rules' } as const;
+const TABLE_NAME = { macros: 'macro', combos: 'combo', tapdances: 'tap dance', key_overrides: 'key override', alt_repeat_keys: 'alt-repeat key', leaders: 'leader sequence', app_rules: 'app rule' } as const;
+
+/** A keycode from a file or the board: names, numbers or nothing. Unknown names count as set. */
+const keySet = (key: unknown): boolean => {
+    if (key === undefined || key === null || key === '' || key === 0) return false;
+    if (typeof key === 'number') return key !== 0;
+    return keyService.parse(String(key)) !== 0;
+};
+
+/** Whether a table entry holds nothing, so leaving it out loses nothing. */
+const BLANK: Record<keyof typeof TABLE_NAMES, (entry: any) => boolean> = {
+    macros: m => !m?.actions?.length,
+    combos: c => ![...(c?.keys ?? []), c?.output].some(keySet),
+    tapdances: t => ![t?.tap, t?.hold, t?.doubletap, t?.taphold].some(keySet),
+    key_overrides: o => ![o?.trigger, o?.replacement].some(keySet),
+    alt_repeat_keys: a => ![a?.keycode, a?.alt_keycode].some(keySet),
+    leaders: l => ![...(l?.sequence ?? []), l?.output].some(keySet),
+    app_rules: () => false,
+};
+
+/**
+ * The note for entries a file has past what the keyboard holds. Blank entries past
+ * the end aren't counted: leaving them out loses nothing.
+ */
+export function leftOutNote(table: keyof typeof TABLE_NAMES, capacity: number, leftOut: number): string {
+    const verb = leftOut === 1 ? 'is' : 'are';
+    if (capacity <= 0) return `This keyboard has no ${TABLE_NAMES[table]}. The file’s ${leftOut} ${verb} left out.`;
+    return `This keyboard holds ${capacity} ${capacity === 1 ? TABLE_NAME[table] : TABLE_NAMES[table]}. ${leftOut} more in the file ${verb} left out.`;
+}
+
+/** A file's table cut to what the keyboard holds, with the note for what didn't fit. */
+function fitTable<T>(table: keyof typeof TABLE_NAMES, entries: readonly T[], capacity: number): { kept: T[]; note?: string } {
+    const room = Math.max(0, capacity);
+    const kept = entries.slice(0, room);
+    const leftOut = entries.slice(room).filter(entry => !BLANK[table](entry)).length;
+    return { kept, note: leftOut ? leftOutNote(table, room, leftOut) : undefined };
+}
 
 /**
  * A 0 in a setting that can't work at 0 (a leader timeout of 0 came from older
@@ -96,7 +133,9 @@ function scrollSpeedFromOldBackup(file: KeyboardInfo, current: KeyboardInfo, res
 }
 
 /** Pure preflight: never queues commands or touches the device. */
-export function prepareImport(file: KeyboardInfo, current?: KeyboardInfo): ImportReview {
+export function prepareImport(fromFile: KeyboardInfo, current?: KeyboardInfo): ImportReview {
+    // Cut to what the keyboard holds below, before anything reads the tables.
+    let file = fromFile;
     const errors: string[] = [], warnings: string[] = [], unavailable: string[] = [];
     let replaced: SettingReplacement[] = [];
     const summary = [`${file.layers ?? 0} layers`, `${file.macros?.length ?? 0} macros`, `${file.combos?.length ?? 0} combos`, `${file.tapdances?.length ?? 0} tap dances`, `${file.key_overrides?.length ?? 0} overrides`];
@@ -131,12 +170,17 @@ export function prepareImport(file: KeyboardInfo, current?: KeyboardInfo): Impor
     }
     if (vial?.svalboard) warnings.push('Vial layout files do not include pointing and hardware settings (DPI, scrolling, automouse, layer colors). Set them again after importing.');
     next.keymap = current.keymap?.map((layer, index) => file.keymap?.[index] ? [...file.keymap[index]] : [...layer]);
+    // Each table is imported up to what the keyboard holds; what doesn't fit is named in a warning.
+    const bounded: Partial<KeyboardInfo> = {};
     for (const [field, count] of [['macros','macro_count'], ['combos','combo_count'], ['tapdances','tapdance_count'], ['key_overrides','key_override_count'], ['alt_repeat_keys','alt_repeat_key_count'], ['leaders','leader_count']] as const) {
-        const incoming = file[field];
-        if (!incoming) continue;
-        if (incoming.length > (current[count] ?? 0)) errors.push(`The file has ${incoming.length} ${TABLE_NAMES[field]}; this keyboard holds ${current[count] ?? 0}.`);
+        const entries = file[field];
+        if (!entries) continue;
+        const { kept: incoming, note } = fitTable<any>(field, entries, current[count] ?? current[field]?.length ?? 0);
+        if (note) warnings.push(note);
+        (bounded as any)[field] = incoming;
         (next as any)[field] = Array.from({ length: Math.max(current[field]?.length ?? 0, incoming.length) }, (_, index) => incoming[index] ?? current[field]?.[index]);
     }
+    file = { ...file, ...bounded };
     // The Leader fallback (an enabled entry with no sequence): one per board, and
     // only on firmware that has it; older firmware would make plain Leader type it.
     if (next.leaders) {
@@ -185,7 +229,9 @@ export function prepareImport(file: KeyboardInfo, current?: KeyboardInfo): Impor
     // App rules replace the board's whole list, on a board that has them and whose rules were read.
     if (file.app_rules) {
         if (hasAppRules(current.feature_flags5) && current.app_rules) {
-            next.app_rules = structuredClone(file.app_rules.slice(0, APP_RULES_MAX));
+            const { kept, note } = fitTable('app_rules', file.app_rules, APP_RULES_MAX);
+            if (note) warnings.push(note);
+            next.app_rules = structuredClone(kept);
             next.app_layers_enabled = file.app_layers_enabled !== false;
         }
         else if (file.app_rules.length) unavailable.push('App rules');

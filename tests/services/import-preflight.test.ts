@@ -38,11 +38,10 @@ describe('import preflight', () => {
         expect(send).not.toHaveBeenCalled();
         send.mockRestore();
     });
-    it('blocks matrix, layer, and table capacity mismatches', () => {
-        const review = prepareImport(board({ cols: 3, layers: 3, macro_count: 2, macros: [{ mid: 0, actions: [] }, { mid: 1, actions: [] }] }), board());
+    it('blocks matrix and layer mismatches', () => {
+        const review = prepareImport(board({ cols: 3, layers: 3 }), board());
         expect(review.errors.join(' ')).toMatch(/Matrix mismatch/);
         expect(review.errors.join(' ')).toMatch(/3 layers/);
-        expect(review.errors.join(' ')).toMatch(/The file has 2 macros; this keyboard holds 1\./);
     });
     it('blocks oversized and unrepresentable macros before any writes', () => {
         const review = prepareImport(board({ macros: [{ mid: 0, actions: [['text', 'é'.repeat(100)]] }] }), board());
@@ -91,9 +90,10 @@ describe('import preflight', () => {
             leaders: [{ ldrid: 0, sequence: ['KC_A', 'KC_B', 'KC_C', 'KC_D', 'KC_E', 'KC_F'], output: 'KC_G', options: 70000 }],
         }), current);
         const errors = review.errors.join(' ');
-        expect(errors).toMatch(/The file has 2 alt-repeat keys; this keyboard holds 1/);
+        // Entry 1 doesn't fit, so only entry 0 is checked.
+        expect(review.warnings).toContain('This keyboard holds 1 alt-repeat key. 1 more in the file is left out.');
         expect(errors).toMatch(/alt-repeat key contains an unrecognized keycode/);
-        expect(errors).toMatch(/Alt-repeat key modifiers and options/);
+        expect(errors).not.toMatch(/Alt-repeat key modifiers and options/);
         expect(errors).toMatch(/more than 5 keys/);
         expect(errors).toMatch(/Leader options/);
     });
