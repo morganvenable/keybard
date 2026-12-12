@@ -107,7 +107,15 @@ export function PointingOverlayLayer({ keys, hands = 'Both', boardKeys, pointing
 
     if (!frame || !shown.some(side => kinds[side]) || (!cfg.showPointing && !cfg.pointingPills)) return null;
     const ghost = !cfg.showPointing;
-    const velocityAt = (side: 'left' | 'right') => moving === null || !kinds[moving] || moving === side;
+    // Velocity Scroll follows the hands on show only: a hidden hand's device neither takes it
+    // nor counts as the other hand, and a hand that moved before it was hidden lets it go.
+    const onShow = { left: shown.includes('left') ? kinds.left : null, right: shown.includes('right') ? kinds.right : null };
+    const mover = moving && onShow[moving] ? moving : null;
+    const velocityAt = (side: 'left' | 'right') => mover === null || mover === side;
+    const otherKindOf = (side: 'left' | 'right') => {
+        const other = onShow[side === 'left' ? 'right' : 'left'];
+        return other === 'trackball' ? 'ball' : other ? 'pad' : null;
+    };
     return (
         <div className="pointer-events-none" data-host-pointing={ghost ? 'pills' : 'devices'} style={{ position: 'fixed', inset: 0 }}>
             {shown.map(side => {
@@ -134,7 +142,7 @@ export function PointingOverlayLayer({ keys, hands = 'Both', boardKeys, pointing
                         pillColors={pillColors}
                         velocityColors={velocityColors}
                         velocityPill={cfg.pointingPills}
-                        otherKind={kinds[side === 'left' ? 'right' : 'left'] === 'trackball' ? 'ball' : kinds[side === 'left' ? 'right' : 'left'] ? 'pad' : null}
+                        otherKind={otherKindOf(side)}
                         ghost={ghost}
                         host
                         maxFps={OVERLAY_POINTING_FPS}
