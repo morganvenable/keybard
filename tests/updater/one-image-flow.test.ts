@@ -4,7 +4,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 
 import type { FirmwareReleasePin } from "@/constants/firmware-releases";
-import { SideSource, Strap } from "@/services/side";
+import { SideSource } from "@/services/side";
 import { writesForAnswer } from "@/services/side-decision";
 import { assessmentFromAsk } from "@/features/firmware/SideFix";
 import { UpdaterClient } from "@/services/updater/client";
@@ -193,53 +193,53 @@ describe("the one image: the update and after", () => {
         expect(fake.writes).toEqual([{ role: "usb", side: "left", status: 0 }]);
         expect(state.phase).toBe("result");
     });
-    it("the thumb PCBA set sides Keybard didn't know before: shown once to confirm", async () => {
+    it("a side stored with source 4 (older firmware's strap) Keybard didn't know before: confirmed like any stored side", async () => {
         const { asks, state } = await run(
-            { supported: true, after: { usb: { side: "right", source: SideSource.STRAP, strap: Strap.RIGHT }, other: { side: "left", source: SideSource.STRAP, strap: Strap.LEFT } } },
+            { supported: true, after: { usb: { side: "right", source: SideSource.STRAP }, other: { side: "left", source: SideSource.STRAP } } },
             { override: { sidesBefore: { usb: null, other: null } }, answer: thatsRight },
         );
         expect(asks).toHaveLength(1);
-        expect(asks[0].sideAsk).toMatchObject({ reason: "confirm", from: "strap" });
+        expect(asks[0].sideAsk).toMatchObject({ reason: "confirm", from: "migrated" });
         expect(state.phase).toBe("result");
     });
-    it("sides Keybard knew before, now from the thumb PCBA and unchanged: nothing asked (the firmware didn't pick them)", async () => {
-        const { asks, fake, state } = await run({ supported: true, usb: { source: SideSource.KEYBARD }, after: { usb: { side: "right", source: SideSource.STRAP, strap: Strap.RIGHT } } });
+    it("sides Keybard knew before, now stored with source 4 and unchanged: nothing asked", async () => {
+        const { asks, fake, state } = await run({ supported: true, usb: { source: SideSource.KEYBARD }, after: { usb: { side: "right", source: SideSource.STRAP } } });
         expect(asks).toEqual([]);
         expect(fake.writes).toEqual([]);
         expect(state.phase).toBe("result");
     });
-    it("status 4: the thumb PCBA wins; Keybard explains it and asks again, never retries", async () => {
+    it("status 4 from older firmware: Keybard explains it and asks again, never retries", async () => {
         let n = 0;
         const { fake, state, asks } = await run(
-            { supported: true, after: { usb: { side: "right", strap: Strap.RIGHT, source: SideSource.STRAP }, other: { side: "right" } } },
+            { supported: true, after: { usb: { side: "right", source: SideSource.STRAP }, other: { side: "right" } }, refuse: { usb: 4 } },
             { override: { sidesBefore: { usb: null, other: null } }, answer: (s) => says(n++ === 0 ? "left" : "right")(s) },
         );
-        expect(asks[0].sideAsk!.suggested).toBe("right");
+        expect(asks[0].sideAsk!.suggested).toBeNull();
         expect(fake.writes).toEqual([{ role: "usb", side: "left", status: 4 }, { role: "other", side: "left", status: 7 }]);
         expect(asks).toHaveLength(2);
-        expect(asks[1].sideAsk!.note).toContain("right thumb PCBA");
-        expect(asks[1].sideAsk!.note).toContain("https://www.svalboard.com/discord");
+        expect(asks[1].sideAsk!.note).toContain("older firmware");
+        expect(asks[1].sideAsk!.note).not.toMatch(/thumb|PCBA/);
         expect(state.phase).toBe("result");
     });
     it("status 4 on the other half: asks again, offering the plugged-in half that fits", async () => {
         const { fake, state, asks } = await run(
-            { supported: false, after: { other: { side: "right", strap: Strap.RIGHT, source: SideSource.STRAP } } },
+            { supported: false, after: { other: { side: "right", source: SideSource.STRAP } }, refuse: { other: 4 } },
             { answer: (s) => says(s.sideAsk!.suggested!)(s) },
         );
         expect(asks[0].sideAsk).toMatchObject({ reason: "same", restore: true, suggested: "right" });
         expect(asks[1].sideAsk).toMatchObject({ reason: "same", restore: false, suggested: "left" });
-        expect(asks[1].sideAsk!.note).toContain("a right thumb PCBA");
+        expect(asks[1].sideAsk!.note).toContain("The half on the split cable runs older firmware");
         expect(fake.writes.map((w) => `${w.role}:${w.side}:${w.status}`)).toEqual(["other:left:4", "usb:left:0"]);
         expect(state.result?.sides).toMatchObject({ usb: "left", other: "right" });
     });
     it("a refusal every time ends on F22, with the reason", async () => {
         const { state, fake } = await run(
-            { supported: true, after: { usb: { side: "right", strap: Strap.RIGHT }, other: { side: "right", strap: Strap.RIGHT } } },
+            { supported: true, after: { usb: { side: "right" }, other: { side: "right" } }, refuse: { usb: 4, other: 4 } },
             { override: { sidesBefore: { usb: null, other: null } }, answer: says("right") },
         );
         expect(fake.writes.every((w) => w.status === 4)).toBe(true);
         expect(state.phase).toBe("failed");
         expect(state.failure).toMatchObject({ id: "F22" });
-        expect(state.failure?.detail).toContain("thumb PCBA");
+        expect(state.failure?.detail).toContain("older firmware");
     });
 });

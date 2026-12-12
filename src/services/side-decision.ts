@@ -6,15 +6,16 @@
 // - Before an update Keybard notes each half's side (from SIDE, or from the updater's
 //   INFO hand on a per-hand build). After the update it reads SIDE again. A half that came
 //   back unknown, changed, or two halves on one side: Keybard asks which half is plugged in.
-//   Halves that took their side from the firmware (the per-hand build, or the thumb PCBA)
-//   are shown once to confirm: "That's right" or "Swap".
+//   Halves that took their side from the firmware (the per-hand build) are shown once to
+//   confirm: "That's right" or "Swap".
 // - Two halves on the same side: neither types until it is fixed. Keybard doesn't assume
 //   which half is wrong.
-// - Hardware mismatches warn and confirm; nothing here refuses. A thumb PCBA that
-//   disagrees (SET status 4) is explained, not retried.
+// - Hardware mismatches warn and confirm; nothing here refuses. A refused SET is
+//   explained, not retried. The thumb PCBA never picks the side: its fields in the
+//   GET reply are decoded (side.ts) but not used here.
 
 import {
-    SideStatus, oppositeSide, strapSide, type Side, type SideReport, type SideValue,
+    SideStatus, oppositeSide, type Side, type SideReport, type SideValue,
 } from "./side";
 
 /** "usb": the half plugged into the computer. "other": the half on the split cable. */
@@ -32,9 +33,9 @@ export type SideAssessment =
     /** The other half connected moments ago and hasn't reported yet. */
     | { kind: "pending"; usb: SideValue }
     /** One or both halves have no side. `guess` is the side the half most likely is. */
-    | { kind: "unknown"; halves: HalfRole[]; usb: SideValue; other: SideValue | null; guess: Partial<Record<HalfRole, Side>>; strap?: Side }
-    /** Both halves claim the same side. `strap`: the plugged-in half's thumb PCBA names a side. */
-    | { kind: "same"; side: Side; strap?: Side };
+    | { kind: "unknown"; halves: HalfRole[]; usb: SideValue; other: SideValue | null; guess: Partial<Record<HalfRole, Side>> }
+    /** Both halves claim the same side. */
+    | { kind: "same"; side: Side };
 
 /** Read the board's SIDE reply. */
 export function assessSides(supported: boolean, r: SideReport | null): SideAssessment {
@@ -42,9 +43,7 @@ export function assessSides(supported: boolean, r: SideReport | null): SideAsses
     if (!r) return { kind: "unreadable" };
     const otherKnown = r.otherConnected && r.otherReported;
     const other: SideValue | null = otherKnown ? r.otherSide : null;
-    const strap = strapSide(r.strap);
-    const withStrap = strap ? { strap } : {};
-    if (r.pair === "same" && r.side !== "unknown") return { kind: "same", side: r.side, ...withStrap };
+    if (r.pair === "same" && r.side !== "unknown") return { kind: "same", side: r.side };
     const unknown: HalfRole[] = [];
     if (r.side === "unknown") unknown.push("usb");
     if (otherKnown && r.otherSide === "unknown") unknown.push("other");
@@ -53,12 +52,12 @@ export function assessSides(supported: boolean, r: SideReport | null): SideAsses
         // One half known: the other is the opposite.
         if (unknown.length === 1 && unknown[0] === "usb" && other && other !== "unknown") guess.usb = oppositeSide(other);
         if (unknown.length === 1 && unknown[0] === "other" && r.side !== "unknown") guess.other = oppositeSide(r.side);
-        return { kind: "unknown", halves: unknown, usb: r.side, other, guess, ...withStrap };
+        return { kind: "unknown", halves: unknown, usb: r.side, other, guess };
     }
     if (!r.otherConnected) return { kind: "alone", usb: r.side };
     if (!r.otherReported || r.pair === "pending") return { kind: "pending", usb: r.side };
     if (r.side === "unknown" || r.otherSide === "unknown") return { kind: "unknown", halves: [], usb: r.side, other, guess: {} };
-    if (r.side === r.otherSide) return { kind: "same", side: r.side, ...withStrap };
+    if (r.side === r.otherSide) return { kind: "same", side: r.side };
     return { kind: "ok", usb: r.side, other: r.otherSide, migrated: r.source === 3 };
 }
 
@@ -106,8 +105,8 @@ export interface SideWrite {
 export interface AfterUpdatePlan {
     /**
      * none: both halves have the sides Keybard read before; nothing to say.
-     * confirm: both halves have a side, but the firmware chose it (from the per-hand build or
-     *   the thumb PCBA): show it once, "That's right" or "Swap".
+     * confirm: both halves have a side, but the firmware chose it (from the per-hand build):
+     *   show it once, "That's right" or "Swap".
      * ask: a half has no side, both claim one, or they changed: ask which half is plugged in.
      */
     action: "none" | "confirm" | "ask";
@@ -120,14 +119,12 @@ export interface AfterUpdatePlan {
 }
 
 /**
- * The plugged-in half's likely side: what Keybard read before, else its thumb PCBA, else
- * the opposite of the other half when only the plugged-in half has no side. Two halves on
+ * The plugged-in half's likely side: what Keybard read before, else the opposite of the other half when only the plugged-in half has no side. Two halves on
  * one side give no guess from each other: either could be the wrong one.
  */
 export function likelyUsbSide(a: SideAssessment, before: KnownSides = { usb: null, other: null }): Side | null {
     if (before.usb) return before.usb;
     if (before.other) return oppositeSide(before.other);
-    if ((a.kind === "unknown" || a.kind === "same") && a.strap) return a.strap;
     if (a.kind === "unknown") return a.usb === "left" || a.usb === "right" ? a.usb : a.guess.usb ?? null;
     if (a.kind === "ok") return a.usb;
     return null;
@@ -137,7 +134,7 @@ export function likelyUsbSide(a: SideAssessment, before: KnownSides = { usb: nul
  * After an update: compare the sides now with the sides before. Keybard never writes a side
  * by itself: every change is a question for the customer, with the likely answer first.
  * `firmwareChose`: the halves took their sides from the firmware this time (a per-hand
- * build before, or the thumb PCBA), so the result is shown once to confirm.
+ * build before), so the result is shown once to confirm.
  */
 export function planAfterUpdate(before: KnownSides, now: SideAssessment, o: { firmwareChose?: boolean } = {}): AfterUpdatePlan {
     const none: AfterUpdatePlan = { action: "none", likelyUsb: null, restore: false, migrated: false };
@@ -190,21 +187,16 @@ export const halfName = (role: HalfRole) => (role === "usb" ? "the half plugged 
 
 /**
  * A SET or CLEAR status in plain words, or null for OK (0) and accepted (7).
- * `strap` is the GET reply's strap class, for status 4.
  */
-export function explainSideStatus(status: number, o: { role?: HalfRole; wanted?: Side; strap?: number } = {}): string | null {
+export function explainSideStatus(status: number, o: { role?: HalfRole; wanted?: Side } = {}): string | null {
     const which = o.role ? halfName(o.role) : "this half";
     switch (status) {
         case SideStatus.OK:
         case SideStatus.OTHER_ACCEPTED:
             return null;
-        case SideStatus.STRAP_DISAGREES: {
-            // The thumb PCBA's wiring sets the side, and it wins over a write.
-            const fitted = (o.strap !== undefined ? strapSide(o.strap) : null) ?? (o.wanted ? oppositeSide(o.wanted) : null);
-            if (!fitted) return `${capitalize(which)} has a thumb PCBA for the other side, which sets its side. To sort it out, ${SUPPORT}.`;
-            return `${capitalize(which)} has a ${fitted} thumb PCBA, which makes it the ${fitted} half. ` +
-                `If it's really the ${oppositeSide(fitted)} half, it has the wrong thumb PCBA. To sort it out, ${SUPPORT}.`;
-        }
+        case SideStatus.STRAP_DISAGREES:
+            // Only firmware from before the thumb PCBA stopped picking the side sends this.
+            return `${capitalize(which)} runs older firmware that refused the side. Update both halves, then try again.`;
         case SideStatus.BUILD: {
             // The half runs the release's left or right file, which owns its side until another file goes on.
             const file = o.wanted ? oppositeSide(o.wanted) : null;

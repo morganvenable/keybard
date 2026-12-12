@@ -6,7 +6,6 @@ import { readBoardSummary } from "@/features/firmware/board-summary";
 import { FirmwareSection } from "@/features/firmware/FirmwareSection";
 import { SideFix, sideProblem } from "@/features/firmware/SideFix";
 import { applySideWrites } from "@/features/firmware/side-actions";
-import { Strap } from "@/services/side";
 import { fakeSetup, fixtureRelease, type FixtureRelease } from "@/services/updater/fake-host";
 import { VirtualClock } from "@/services/updater/transport";
 import { parsePointingHardware } from "@/utils/pointing-hardware";
@@ -88,9 +87,9 @@ describe("the side fix", () => {
         const ok = fakeSetup({ clock, running: v3, sides: { supported: true, usb: { side: "right" }, other: { side: "right" } } });
         expect(await applySideWrites({ ...ok.host, sides: ok.host.sides, clock, waitForDevice: (ms) => ok.host.waitForDevice(ms) }, [{ role: "other", side: "left", why: "same" }])).toBeNull();
         expect(ok.sides!.halves.other.side).toBe("left");
-        const strap = fakeSetup({ clock, running: v3, sides: { supported: true, usb: { side: "right", strap: Strap.RIGHT }, other: { side: "right" } } });
-        const note = await applySideWrites({ sides: strap.host.sides, clock, waitForDevice: (ms) => strap.host.waitForDevice(ms) }, [{ role: "usb", side: "left", why: "same" }]);
-        expect(note).toContain("right thumb PCBA");
+        const refused = fakeSetup({ clock, running: v3, sides: { supported: true, usb: { side: "right" }, other: { side: "right" }, refuse: { usb: 4 } } });
+        const note = await applySideWrites({ sides: refused.host.sides, clock, waitForDevice: (ms) => refused.host.waitForDevice(ms) }, [{ role: "usb", side: "left", why: "same" }]);
+        expect(note).toContain("older firmware");
     });
 });
 

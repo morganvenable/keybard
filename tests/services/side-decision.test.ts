@@ -74,9 +74,10 @@ describe("planAfterUpdate: Keybard asks, never writes by itself", () => {
     it("same side: ask; with nothing known, no guess (either half could be the wrong one)", () => {
         expect(planAfterUpdate(before, assessSides(true, pair("right", "right")))).toMatchObject({ action: "ask", likelyUsb: "right", restore: true });
         expect(planAfterUpdate({ usb: null, other: null }, assessSides(true, pair("left", "left")))).toMatchObject({ action: "ask", likelyUsb: null });
-        // The plugged-in half's thumb PCBA names a side: that's the likely answer.
+        // Older firmware may still report a thumb strap: it never picks the likely answer.
         const strapped = assessSides(true, report({ side: "right", strap: Strap.RIGHT, otherConnected: true, otherReported: true, otherSide: "right", pair: "same" }));
-        expect(planAfterUpdate({ usb: null, other: null }, strapped)).toMatchObject({ action: "ask", likelyUsb: "right" });
+        expect(strapped).toEqual({ kind: "same", side: "right" });
+        expect(planAfterUpdate({ usb: null, other: null }, strapped)).toMatchObject({ action: "ask", likelyUsb: null });
     });
     it("both halves swapped: ask, offering the sides from before", () => {
         expect(planAfterUpdate(before, assessSides(true, pair("left", "right")))).toMatchObject({ action: "ask", likelyUsb: "right", restore: true });
@@ -112,14 +113,11 @@ describe("explainSideStatus", () => {
         expect(explainSideStatus(SideStatus.OK)).toBeNull();
         expect(explainSideStatus(SideStatus.OTHER_ACCEPTED)).toBeNull();
     });
-    it("status 4: the thumb PCBA, in plain words, with where to get help", () => {
-        const text = explainSideStatus(SideStatus.STRAP_DISAGREES, { role: "usb", wanted: "left", strap: Strap.RIGHT })!;
-        expect(text).toContain("right thumb PCBA");
-        expect(text).toBe("The half plugged into your computer has a right thumb PCBA, which makes it the right half. If it's really the left half, it has the wrong thumb PCBA. To sort it out, open a ticket in #customer-service on the Svalboard Discord (https://www.svalboard.com/discord).");
-        expect(text).toContain("#customer-service on the Svalboard Discord (https://www.svalboard.com/discord)");
-        expect(text).not.toMatch(/strap|status|0x/i);
-        // Without the strap read (the other half), it says the other side of what was asked.
-        expect(explainSideStatus(4, { role: "other", wanted: "right" })).toContain("a left thumb PCBA");
+    it("status 4 (older firmware only): update both halves, with no thumb PCBA wording", () => {
+        const text = explainSideStatus(SideStatus.STRAP_DISAGREES, { role: "usb", wanted: "left" })!;
+        expect(text).toBe("The half plugged into your computer runs older firmware that refused the side. Update both halves, then try again.");
+        expect(explainSideStatus(4, { role: "other", wanted: "right" })).toBe("The half on the split cable runs older firmware that refused the side. Update both halves, then try again.");
+        expect(text).not.toMatch(/strap|thumb|PCBA|status|0x/i);
     });
     it("status 8: the half runs the other side's file; install its own file, with the walkthrough", () => {
         const text = explainSideStatus(SideStatus.BUILD, { role: "usb", wanted: "right" })!;
