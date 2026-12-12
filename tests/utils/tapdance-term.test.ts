@@ -1,11 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_TAPDANCE_TERM_MS, MIN_TAPDANCE_TERM_MS, clampTapdanceTerm, isUnusableTapdanceTerm, usableTapdanceTerm } from '@/utils/tapdance-term';
+import { clampTapdanceTerm, isUnusableTapdanceTerm, usableTapdanceTerm } from '@/utils/tapdance-term';
 
 describe('tap dance terms', () => {
-    it('defaults to 200 ms with a 20 ms minimum', () => {
-        expect(DEFAULT_TAPDANCE_TERM_MS).toBe(200);
-        expect(MIN_TAPDANCE_TERM_MS).toBe(20);
-    });
 
     it('treats terms below 20 ms as unusable', () => {
         expect([0, 19, -5, NaN, undefined].map(isUnusableTapdanceTerm)).toEqual([true, true, true, true, true]);

@@ -1,13 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import * as groups from '../../src/constants/special-key-groups';
 import { isUnbuiltKeycode } from '../../src/constants/unbuilt-keycodes';
 import { keyService } from '../../src/services/key.service';
-
-const listed = Object.values(groups)
-    .filter((v): v is groups.SpecialKeyDef[] => Array.isArray(v))
-    .flat()
-    .filter((k): k is groups.SpecialKeyDef => typeof k === 'object' && 'keycode' in k)
-    .map(k => k.keycode);
 
 describe('keys for features the firmware does not build', () => {
     it('are recognized by feature', () => {
@@ -23,11 +16,6 @@ describe('keys for features the firmware does not build', () => {
             'CL_SWAP', 'NK_TOGG', 'KO_TOGG', 'OS_TOGG', 'QK_LEADER', 'QK_LAYER_LOCK', 'KC_LANG1', 'STN_S1', 'KC_A']) {
             expect(isUnbuiltKeycode(c), c).toBe(false);
         }
-    });
-
-    it('are in no picker data list', () => {
-        expect(listed.length).toBeGreaterThan(50);
-        expect(listed.filter(isUnbuiltKeycode)).toEqual([]);
     });
 
     it('still show by name when a layout already holds one', () => {

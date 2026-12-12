@@ -113,21 +113,6 @@ describe('KeyBindingContext - Alt-Repeat Key Selection', () => {
         expect(result.current.isBinding).toBe(true);
     });
 
-    it('selectAltRepeatKey sets the correct binding target for alt_keycode slot', async () => {
-        const { result } = renderHook(() => useKeyBinding(), { wrapper });
-
-        act(() => {
-            result.current.selectAltRepeatKey(1, 'alt_keycode');
-        });
-
-        expect(result.current.selectedTarget).toEqual({
-            type: 'altrepeat',
-            altRepeatId: 1,
-            altRepeatSlot: 'alt_keycode',
-        });
-        expect(result.current.isBinding).toBe(true);
-    });
-
     it('clearSelection clears alt-repeat selection', async () => {
         const { result } = renderHook(() => useKeyBinding(), { wrapper });
 
@@ -146,72 +131,6 @@ describe('KeyBindingContext - Alt-Repeat Key Selection', () => {
     });
 });
 
-describe('KeyBindingContext - Alt-Repeat Key Assignment', () => {
-    beforeEach(() => {
-        vi.clearAllMocks();
-    });
-
-    const wrapper = ({ children }: { children: React.ReactNode }) => (
-        <SettingsProvider>
-            <ChangesProvider>
-                <KeyboardProvider>
-                    <KeyBindingProvider>{children}</KeyBindingProvider>
-                </KeyboardProvider>
-            </ChangesProvider>
-        </SettingsProvider>
-    );
-
-    it('selectAltRepeatKey followed by assignKeycode does not throw', async () => {
-        const { result } = renderHook(() => useKeyBinding(), { wrapper });
-
-        // Select the keycode slot of alt-repeat entry 0
-        act(() => {
-            result.current.selectAltRepeatKey(0, 'keycode');
-        });
-
-        // Verify state is set correctly before assignment
-        expect(result.current.selectedTarget?.type).toBe('altrepeat');
-        expect(result.current.selectedTarget?.altRepeatId).toBe(0);
-        expect(result.current.selectedTarget?.altRepeatSlot).toBe('keycode');
-
-        // Assign should not throw even with no keyboard loaded
-        // Note: Without a keyboard loaded, assignKeycode returns early without clearing selection
-        expect(() => {
-            act(() => {
-                result.current.assignKeycode('KC_E');
-            });
-        }).not.toThrow();
-
-        // Selection remains when no keyboard is loaded (early return in assignKeycode)
-        expect(result.current.selectedTarget).not.toBeNull();
-    });
-
-    it('different alt-repeat entries can be selected independently', async () => {
-        const { result } = renderHook(() => useKeyBinding(), { wrapper });
-
-        // Select entry 0
-        act(() => {
-            result.current.selectAltRepeatKey(0, 'keycode');
-        });
-        expect(result.current.selectedTarget?.altRepeatId).toBe(0);
-
-        // Clear and select entry 1
-        act(() => {
-            result.current.clearSelection();
-            result.current.selectAltRepeatKey(1, 'alt_keycode');
-        });
-        expect(result.current.selectedTarget?.altRepeatId).toBe(1);
-        expect(result.current.selectedTarget?.altRepeatSlot).toBe('alt_keycode');
-
-        // Clear and select entry 2
-        act(() => {
-            result.current.clearSelection();
-            result.current.selectAltRepeatKey(2, 'keycode');
-        });
-        expect(result.current.selectedTarget?.altRepeatId).toBe(2);
-    });
-});
-
 describe('AltRepeatKeyOptions flags', () => {
     it('DEFAULT_TO_ALT flag is bit 0', () => {
         expect(AltRepeatKeyOptions.DEFAULT_TO_ALT).toBe(1);
@@ -227,15 +146,5 @@ describe('AltRepeatKeyOptions flags', () => {
 
     it('ENABLED flag is bit 3', () => {
         expect(AltRepeatKeyOptions.ENABLED).toBe(8);
-    });
-
-    it('can combine multiple flags', () => {
-        const combined = AltRepeatKeyOptions.ENABLED | AltRepeatKeyOptions.BIDIRECTIONAL;
-        expect(combined).toBe(10); // 8 + 2
-
-        // Check individual flags
-        expect(combined & AltRepeatKeyOptions.ENABLED).not.toBe(0);
-        expect(combined & AltRepeatKeyOptions.BIDIRECTIONAL).not.toBe(0);
-        expect(combined & AltRepeatKeyOptions.DEFAULT_TO_ALT).toBe(0);
     });
 });

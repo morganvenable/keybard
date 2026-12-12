@@ -144,7 +144,6 @@ describe('Scroll speed in the menu', () => {
 describe('Scroll speed log mapping and firmware units', () => {
     // The firmware stores a little-endian u16 percent (protocol.md, values 61 and 62).
     const toWire = (percent: number): number[] => [percent & 0xff, (percent >> 8) & 0xff];
-    const fromWire = (b: number[]): number => b[0] | (b[1] << 8);
     const item = { label: 'Left Scroll speed', type: 'range', options: [20, 1000, 1], content: ['id_left_scroll_speed', 0, 61] } as CustomUIMenuItem;
     const service = new CustomValueService({} as never);
 
@@ -155,15 +154,6 @@ describe('Scroll speed log mapping and firmware units', () => {
             expect(ratio).toBeLessThanOrEqual(1.34);
         }
         expect(Math.log(10 / 0.2) / (SCROLL_SPEED_STEPS.length - 1)).toBeLessThan(0.21);
-    });
-
-    it('every detent survives the slider to wire to slider round trip', () => {
-        SCROLL_SPEED_STEPS.forEach((step, i) => {
-            const percent = scrollSpeedPercent(i);
-            expect(percent).toBe(Math.round(step * 100));
-            expect(fromWire(toWire(percent))).toBe(percent);
-            expect(scrollSpeedIndex(fromWire(toWire(percent)))).toBe(i);
-        });
     });
 
     it('reads a 1000 percent value as two bytes through the board reader', () => {

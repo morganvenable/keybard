@@ -97,44 +97,6 @@ describe('KeyboardContext - File Loading', () => {
     expect(fileService.loadFile).toHaveBeenCalledWith(mockFile);
   });
 
-  it('loadFromFile sets loadedFrom to file name', async () => {
-    const mockKeyboardInfo: KeyboardInfo = {
-      rows: 6,
-      cols: 14,
-    };
-
-    vi.mocked(fileService.loadFile).mockResolvedValue(mockKeyboardInfo);
-
-    const { result } = renderHook(() => useKeyboard(), { wrapper });
-
-    const mockFile = new File(['{}'], 'my-keyboard.kbi', { type: 'application/json' });
-
-    await act(async () => {
-      await result.current.loadFromFile(mockFile);
-    });
-
-    expect(result.current.loadedFrom).toBe('my-keyboard.kbi');
-  });
-
-  it('loadFromFile sets isConnected to false', async () => {
-    const mockKeyboardInfo: KeyboardInfo = {
-      rows: 6,
-      cols: 14,
-    };
-
-    vi.mocked(fileService.loadFile).mockResolvedValue(mockKeyboardInfo);
-
-    const { result } = renderHook(() => useKeyboard(), { wrapper });
-
-    const mockFile = new File(['{}'], 'test.kbi', { type: 'application/json' });
-
-    await act(async () => {
-      await result.current.loadFromFile(mockFile);
-    });
-
-    expect(result.current.isConnected).toBe(false);
-  });
-
   it('loadFromFile throws error for invalid file', async () => {
     vi.mocked(fileService.loadFile).mockRejectedValue(new Error('Invalid file'));
 

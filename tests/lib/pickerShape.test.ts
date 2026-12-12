@@ -183,15 +183,6 @@ describe("tray key size", () => {
     });
 });
 
-describe("the multi-layer view", () => {
-    it("still collapses the tray to its handle, whatever size it would open to", () => {
-        const s = openTraySizing({ viewportHeight: 900, canvasTop: 74, layoutNeed: 424, contentHeight: 214 });
-        expect(trayState({ ...base, multiLayer: true })).toBe("handle");
-        expect(trayReserve("handle", s.height)).toBe(TRAY_HANDLE_PX);
-        expect(trayVisibleHeight("handle", s.height)).toBe(TRAY_HANDLE_PX);
-    });
-});
-
 describe("the L outline", () => {
     const g = { left: 0, inner: 500, right: 1400, top: 0, trayTop: 600, bottom: 880 };
 

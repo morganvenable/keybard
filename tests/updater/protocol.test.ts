@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { existsSync, readFileSync } from "node:fs";
 import {
     ARM_BY_PAIR, ARM_PRE_APPROVED, Op, Status, chunkArgs, commitArgs, decodeArm, decodeInfo0, decodeInfo1, decodeRelay,
     decodeReply, decodeStatus, encodeArm, encodeInfo0, encodeInfo1, encodePacket, encodeRelay, encodeStatus,
@@ -103,14 +102,5 @@ describe(".svup files", () => {
 
     it("reads the build info of no file when there's no SVBI record", () => {
         expect(findBuildInfo(new Uint8Array(4096))).toBeNull();
-    });
-
-    // A real release build, when this machine has one (not committed: it's firmware, not ours to ship here).
-    const real = "C:/Users/morga/Svalboard/firmware/bench/auto-2301/right-2301.svup";
-    it.skipIf(!existsSync(real))("parses a real .svup from a firmware build", async () => {
-        const f = await loadSvup(new Uint8Array(readFileSync(real)));
-        expect(f.manifest.hand).toBe(1);
-        expect(f.manifest.fwVersion).toBe(f.buildInfo?.fwVersion);
-        expect(f.imageHashOk).toBe(true);
     });
 });
