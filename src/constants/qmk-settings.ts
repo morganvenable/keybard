@@ -134,6 +134,8 @@ export function effectiveSetting(qsid: number, value: number | undefined): numbe
  * the intervals, speeds and times to max hold 0-255, and the delays are applied
  * in 10 ms units, so 0-2550 ms. QMK counts at most 15 taps (tap.count is 4
  * bits), so a tapping toggle or one-shot tap toggle above 15 is never reached.
+ * Leader's deadline is a signed 16-bit timer, so a timeout of 32768 ms or more
+ * ends every sequence at once; its field stops at 5000.
  * Above these, older firmware wrapped the value (an interval of 256 became 0
  * and moved the cursor every scan); firmware from this change holds it at the
  * limit. Each is the field's maximum in the table above, and an import holds a
@@ -150,6 +152,7 @@ export const VARIABLE_LIMITS: Readonly<Record<number, number>> = {
   16: 255,
   17: 255,
   20: 15,
+  [LEADER_TIMEOUT_QSID]: 5000,
 };
 
 /** The mouse key step size: stored and reported, but QMK builds it in, so it isn't shown. */

@@ -2,11 +2,12 @@
 //
 // Leader falls back to the board's one fallback character when no sequence
 // matches. The fallback is stored in the Leader table: the first enabled entry
-// whose sequence is empty, with the fallback as its output. Keybard keeps at
-// most one such entry, and writes it only on Sval Leader firmware (GET_INFO
-// byte 22 bit 2): older Leader firmware would treat an enabled empty entry
-// differently. Keybard never leaves an enabled empty entry by accident: an entry
-// with only an output stays off until it has a sequence.
+// whose sequence is empty, with the fallback as its output (the firmware also
+// takes the first). Keybard keeps at most one such entry, and writes it only on
+// Sval Leader firmware (GET_INFO byte 22 bit 2): older Leader firmware would
+// treat an enabled empty entry differently. Keybard never leaves an enabled
+// empty entry by accident: an entry with only an output stays off until it has
+// a sequence.
 import { LeaderOptions, type KeyboardInfo, type LeaderEntry } from "@/types/keyboard.types";
 import { keyService } from "@/services/key.service";
 
@@ -38,11 +39,22 @@ const isEmptyKey = (kc: unknown) => kc === undefined || kc === null || kc === ""
 export const leaderHasSequence = (entry: Pick<LeaderEntry, "sequence"> | undefined): boolean =>
     !!entry && (entry.sequence ?? []).some((k) => !isEmptyKey(k));
 
+/**
+ * The sequence's keys in order, with blank slots dropped. The firmware stops a
+ * sequence at its first blank word, so Keybard never writes a gap.
+ */
+export const compactLeaderSequence = (sequence: readonly string[] | undefined): string[] =>
+    (sequence ?? []).filter((k) => !isEmptyKey(k));
+
 const isEnabled = (entry: LeaderEntry) => (entry.options & LeaderOptions.ENABLED) !== 0;
 
 /** An enabled entry with no sequence and an output: what the firmware reads as a fallback. */
 const isFallbackShaped = (entry: LeaderEntry | undefined): entry is LeaderEntry =>
     !!entry && isEnabled(entry) && !leaderHasSequence(entry) && !isEmptyKey(entry.output);
+
+/** An enabled entry with no sequence and no output: it does nothing, and stays off. */
+const isEnabledBlank = (entry: LeaderEntry | undefined): boolean =>
+    !!entry && isEnabled(entry) && !leaderHasSequence(entry) && isEmptyKey(entry.output);
 
 /**
  * The .svil key that says the file's enabled empty-sequence Leader entry is a
@@ -54,12 +66,14 @@ const isFallbackShaped = (entry: LeaderEntry | undefined): entry is LeaderEntry 
 export const SVIL_LEADER_FALLBACK_KEY = "leader_fallback";
 
 /**
- * Turns off every enabled entry with an output and no sequence. Returns the
- * edited entries and the indices turned off. For layouts from older firmware.
+ * Turns off every enabled entry with no sequence. Returns the edited entries
+ * and the indices with an output that were turned off. For layouts from older
+ * firmware.
  */
 export function turnOffEmptyLeaders<T extends LeaderEntry>(leaders: readonly T[]): { leaders: T[]; turnedOff: number[] } {
     const turnedOff: number[] = [];
     const next = leaders.map((e, i) => {
+        if (isEnabledBlank(e)) return { ...e, options: e.options & ~LeaderOptions.ENABLED };
         if (!isFallbackShaped(e)) return e;
         turnedOff.push(i);
         return { ...e, options: e.options & ~LeaderOptions.ENABLED };
@@ -152,7 +166,7 @@ export function fallbackEntryIndex(leaders: readonly LeaderEntry[]): number {
  * takes the last free slot. Returns the edited
  * leaders and the indices to write, or null when there's no free slot for a new
  * fallback. Every other fallback-shaped entry is turned off, so the board has
- * exactly one.
+ * exactly one, and so is every enabled entry with no sequence and no output.
  */
 export function setLeaderFallback(
     leaders: readonly LeaderEntry[],
@@ -169,7 +183,7 @@ export function setLeaderFallback(
         if (index < 0) return null;
     }
     next.forEach((e, i) => {
-        if (i !== index && isFallbackShaped(e)) {
+        if (i !== index && (isFallbackShaped(e) || isEnabledBlank(e))) {
             e.options &= ~LeaderOptions.ENABLED;
             changed.push(i);
         }

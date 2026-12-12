@@ -25,6 +25,7 @@ import { parsePointingContacts, SVIL_FLAG2_POINTING_CONTACTS, withPadContacts, t
 import { hasPointingSensor, parseSensorSamples, SENSOR_OP_SAMPLES, type SensorSamples } from "@/utils/pointing-sensor";
 import { KEYBARD_MOTION_READER, parsePointingMotion, SVIL_FLAG2_POINTING_MOTION, SVIL_FLAG2_POINTING_MOTION_READERS, type PointingMotionReport } from "@/utils/pointing-motion";
 import type { KeyboardInfo, AltRepeatKeyEntry, LeaderEntry } from "../types/keyboard.types";
+import { compactLeaderSequence } from "../constants/leader-fallback";
 
 // Svil feature flags (from protocol info response)
 // CAPS_WORD = 0x01, LAYER_LOCK = 0x02 - not currently used
@@ -901,9 +902,10 @@ export class KeyboardService {
 
         const args: number[] = svilIndexArgs(this.usb.svilProtocolVersion, ldrid);
 
-        // Add up to 5 sequence keys
+        // Up to 5 sequence keys, with no gap: the firmware stops at the first 0.
+        const sequence = compactLeaderSequence(entry.sequence);
         for (let i = 0; i < 5; i++) {
-            const kc = entry.sequence[i] ? keyService.parse(entry.sequence[i]) : 0;
+            const kc = sequence[i] ? keyService.parse(sequence[i]) : 0;
             args.push(kc & 0xff, (kc >> 8) & 0xff);
         }
 
