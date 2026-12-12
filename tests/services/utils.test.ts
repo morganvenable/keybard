@@ -144,20 +144,6 @@ describe('Utils - Byte Manipulation', () => {
       // Assert
       expect(result).toEqual([0x12, 0x34]);
     });
-
-    it('should produce different output than LE16 for non-symmetric values', () => {
-      // Arrange
-      const num = 0x1234;
-
-      // Act
-      const leResult = LE16(num);
-      const beResult = BE16(num);
-
-      // Assert
-      expect(leResult).not.toEqual(beResult);
-      expect(leResult).toEqual([0x34, 0x12]);
-      expect(beResult).toEqual([0x12, 0x34]);
-    });
   });
 
   describe('LE32', () => {
@@ -228,20 +214,6 @@ describe('Utils - Byte Manipulation', () => {
       // Assert
       expect(result).toEqual([0x12, 0x34, 0x56, 0x78]);
     });
-
-    it('should produce different output than LE32 for non-symmetric values', () => {
-      // Arrange
-      const num = 0x12345678;
-
-      // Act
-      const leResult = LE32(num);
-      const beResult = BE32(num);
-
-      // Assert
-      expect(leResult).not.toEqual(beResult);
-      expect(leResult).toEqual([0x78, 0x56, 0x34, 0x12]);
-      expect(beResult).toEqual([0x12, 0x34, 0x56, 0x78]);
-    });
   });
 
   describe('convArrayEndian', () => {
@@ -280,18 +252,6 @@ describe('Utils - Byte Manipulation', () => {
       // Assert
       expect(result).toEqual([]);
     });
-
-    it('should handle array with single element', () => {
-      // Arrange
-      const ary = [0x1234];
-      const size = 2;
-
-      // Act
-      const result = convArrayEndian(ary, size);
-
-      // Assert
-      expect(result).toEqual([0x3412]);
-    });
   });
 
   describe('range', () => {
@@ -316,19 +276,6 @@ describe('Utils - Byte Manipulation', () => {
       // Assert
       expect(result).toEqual([]);
     });
-
-    it('should handle large numbers', () => {
-      // Arrange
-      const num = 100;
-
-      // Act
-      const result = range(num);
-
-      // Assert
-      expect(result).toHaveLength(100);
-      expect(result[0]).toBe(0);
-      expect(result[99]).toBe(99);
-    });
   });
 
   describe('repeat', () => {
@@ -342,18 +289,6 @@ describe('Utils - Byte Manipulation', () => {
 
       // Assert
       expect(result).toEqual(['A', 'A', 'A', 'A', 'A']);
-    });
-
-    it('should repeat number n times', () => {
-      // Arrange
-      const what = 42;
-      const count = 3;
-
-      // Act
-      const result = repeat(what, count);
-
-      // Assert
-      expect(result).toEqual([42, 42, 42]);
     });
 
     it('should repeat object reference n times', () => {

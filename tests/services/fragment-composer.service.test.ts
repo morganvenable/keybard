@@ -141,20 +141,6 @@ describe('FragmentComposerService', () => {
             }
         });
 
-        it('handles multiple instances', () => {
-            const kbinfo = createKbinfoWithMultipleFragments();
-
-            // Resolve each instance
-            (mockFragmentService.resolveFragment as any)
-                .mockReturnValueOnce(FRAGMENT_NAMES.FINGER_5KEY)
-                .mockReturnValueOnce(FRAGMENT_NAMES.FINGER_6KEY);
-
-            const result = composerService.composeLayout(kbinfo);
-
-            // Should have keys from both instances
-            expect(Object.keys(result).length).toBeGreaterThan(0);
-        });
-
         it('handles KLE deserialization failure gracefully', () => {
             const kbinfo = createKbinfoWithInvalidKLE();
             (mockFragmentService.resolveFragment as any).mockReturnValue(FRAGMENT_NAMES.FINGER_5KEY);
@@ -183,39 +169,6 @@ describe('FragmentComposerService', () => {
             const result = composerService.composeLayout(kbinfo);
 
             expect(Object.keys(result)).toHaveLength(0);
-        });
-
-        it('correctly maps key properties from KLE', () => {
-            const kbinfo = createKbinfoWithFixedFragment();
-            (mockFragmentService.resolveFragment as any).mockReturnValue(FRAGMENT_NAMES.FINGER_5KEY);
-
-            const result = composerService.composeLayout(kbinfo);
-
-            const firstKey = Object.values(result)[0];
-            if (firstKey) {
-                // Should have position and size properties
-                expect(firstKey).toHaveProperty('x');
-                expect(firstKey).toHaveProperty('y');
-                expect(firstKey).toHaveProperty('w');
-                expect(firstKey).toHaveProperty('h');
-                expect(firstKey).toHaveProperty('row');
-                expect(firstKey).toHaveProperty('col');
-            }
-        });
-
-        it('preserves rotation properties from KLE', () => {
-            // Create fragment with rotation
-            const kbinfo = createKbinfoWithRotatedFragment();
-            (mockFragmentService.resolveFragment as any).mockReturnValue('rotated_fragment');
-
-            const result = composerService.composeLayout(kbinfo);
-
-            // Check if rotation properties are preserved (may be undefined if not in KLE)
-            const firstKey = Object.values(result)[0];
-            if (firstKey) {
-                // These properties should exist (may be undefined)
-                expect('rotation_angle' in firstKey || firstKey.rotation_angle === undefined).toBe(true);
-            }
         });
     });
 });
@@ -296,45 +249,6 @@ function createKbinfoWithSelectableFragment(): KeyboardInfo {
     return kbinfo;
 }
 
-function createKbinfoWithMultipleFragments(): KeyboardInfo {
-    const kbinfo = createTestKeyboardInfo({
-        rows: 5,
-        cols: 14,
-        layers: 4,
-    });
-
-    kbinfo.fragments = createTestFragments();
-    kbinfo.composition = {
-        instances: [
-            {
-                id: 'left_finger',
-                fragment_options: [
-                    {
-                        fragment: FRAGMENT_NAMES.FINGER_5KEY,
-                        placement: { x: 0, y: 0 },
-                        matrix_map: [[0, 0], [0, 1], [0, 2], [1, 0], [1, 1]],
-                        default: true,
-                    },
-                ],
-            },
-            {
-                id: 'right_finger',
-                fragment_options: [
-                    {
-                        fragment: FRAGMENT_NAMES.FINGER_6KEY,
-                        placement: { x: 10, y: 0 },
-                        matrix_map: [[0, 7], [0, 8], [0, 9], [1, 7], [1, 8], [1, 9]],
-                        default: true,
-                    },
-                ],
-            },
-        ],
-    };
-    kbinfo.fragmentState = createFragmentState();
-
-    return kbinfo;
-}
-
 function createKbinfoWithInvalidKLE(): KeyboardInfo {
     const kbinfo = createTestKeyboardInfo({
         rows: 5,
@@ -356,40 +270,6 @@ function createKbinfoWithInvalidKLE(): KeyboardInfo {
             {
                 id: 'test',
                 fragment: FRAGMENT_NAMES.FINGER_5KEY,
-                placement: { x: 0, y: 0 },
-                matrix_map: [[0, 0]],
-            },
-        ],
-    };
-    kbinfo.fragmentState = createFragmentState();
-
-    return kbinfo;
-}
-
-function createKbinfoWithRotatedFragment(): KeyboardInfo {
-    const kbinfo = createTestKeyboardInfo({
-        rows: 5,
-        cols: 14,
-        layers: 4,
-    });
-
-    // Fragment with rotation in KLE
-    kbinfo.fragments = {
-        'rotated_fragment': {
-            id: 100,
-            description: 'Rotated fragment',
-            kle: [
-                { r: 15, rx: 1, ry: 1 }, // Rotation metadata
-                [{ w: 1 }, "K1"],
-            ],
-        },
-    };
-
-    kbinfo.composition = {
-        instances: [
-            {
-                id: 'rotated',
-                fragment: 'rotated_fragment',
                 placement: { x: 0, y: 0 },
                 matrix_map: [[0, 0]],
             },

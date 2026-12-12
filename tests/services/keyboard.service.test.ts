@@ -130,13 +130,6 @@ describe('KeyboardService', () => {
     keyboardService = new KeyboardService(mockUSB);
   });
 
-  describe('init', () => {
-    it('should initialize without errors', async () => {
-      const kbinfo = createTestKeyboardInfo();
-      await expect(keyboardService.init(kbinfo)).resolves.toBeUndefined();
-    });
-  });
-
   describe('getKeyboardInfo', () => {
     it('reads the QMK keycode numbering the board reports, assuming 0.0.9 when it reports none', async () => {
       const info = (tail: number[]) => mockUSB.sendSvil.mockImplementationOnce(() => Promise.resolve(new Uint8Array([

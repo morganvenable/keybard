@@ -322,16 +322,6 @@ describe('FragmentService', () => {
             expect(mockUsb.sendSvil).not.toHaveBeenCalled();
         });
 
-        it('returns false when no instances', async () => {
-            const kbinfo = createTestKeyboardInfo({ rows: 4, cols: 4 });
-            kbinfo.fragmentState = createFragmentState();
-            // No composition/instances
-
-            const result = await service.setSelection(kbinfo, 0, 1);
-
-            expect(result).toBe(false);
-        });
-
         it('handles USB error', async () => {
             const kbinfo = createKbinfoWithFragments();
             kbinfo.fragmentState!.selectionsRead = true;

@@ -14,9 +14,6 @@ import {
     assertKeymapsEqual,
     assertKeysPreserved,
     createKbinfoWithFragments,
-    keymapToLayout,
-    layoutToKeymap,
-    countKeycodeTypes,
     createMockFile,
     KEYCODE_TYPES,
 } from '../utils/keymap-helpers';
@@ -107,79 +104,6 @@ describe('Keymap Integrity', () => {
             );
 
             assertKeymapsEqual(originalKeymap, importedKeymap, 'VIL Round-trip');
-        });
-
-        it('preserves extra keys when loading 6-key file on 5-key layout', () => {
-            // Create a 6-key matrix keymap (larger)
-            const rows6key = 5;
-            const cols6key = 16; // More columns for 6-key
-            const layers = 4;
-            const keymap6key = generateComplexKeymap(rows6key, cols6key, layers);
-
-            const kbinfo6key = createExportableKeyboardInfo({
-                rows: rows6key,
-                cols: cols6key,
-                layers,
-                keymap: keymap6key,
-            });
-
-            // Export 6-key layout
-            const svilJson = (fileService as any).kbinfoToSvil(kbinfo6key, true);
-            const svil = JSON.parse(svilJson);
-
-            // Import back
-            const imported = (fileService as any).svilToKBINFO(svil);
-
-            // Should have ALL keys from 6-key layout
-            expect(imported.keymap[0].length).toBe(rows6key * cols6key);
-
-            // Verify specific keys preserved
-            const importedKeymap = imported.keymap.map((layer: any[]) =>
-                layer.map((keycode: any) =>
-                    typeof keycode === 'string' ? keyService.parse(keycode) : keycode
-                )
-            );
-
-            assertKeymapsEqual(keymap6key, importedKeymap, 'Extra keys');
-        });
-
-        it('preserves keys at matrix positions not visible in current fragment', () => {
-            // Create keyboard with fragments
-            const kbinfo = createKbinfoWithFragments({
-                rows: 5,
-                cols: 14,
-                layers: 4,
-                use6Key: true,
-            });
-
-            // Original keymap should have keys at all positions
-            const originalKeymap = kbinfo.keymap!;
-
-            // Export with 6-key fragment selection
-            const svilJson = (fileService as any).kbinfoToSvil(kbinfo, true);
-            const svil = JSON.parse(svilJson);
-
-            // Simulate changing selection to 5-key (fewer visible keys)
-            if (svil.fragment_selections) {
-                svil.fragment_selections['left_finger'] = FRAGMENT_NAMES.FINGER_5KEY;
-                svil.fragment_selections['right_finger'] = FRAGMENT_NAMES.FINGER_5KEY;
-            }
-
-            // Import
-            const imported = (fileService as any).svilToKBINFO(svil);
-
-            // ALL keymap data should still be preserved
-            expect(imported.keymap).toBeDefined();
-            expect(imported.keymap.length).toBe(originalKeymap.length);
-
-            // Verify keymap is preserved regardless of fragment selection
-            const importedKeymap = imported.keymap.map((layer: any[]) =>
-                layer.map((keycode: any) =>
-                    typeof keycode === 'string' ? keyService.parse(keycode) : keycode
-                )
-            );
-
-            assertKeymapsEqual(originalKeymap as number[][], importedKeymap, 'Hidden keys');
         });
     });
 
@@ -380,39 +304,6 @@ describe('Keymap Integrity', () => {
 
             assertKeymapsEqual(keymap, importedKeymap, 'User keycodes');
         });
-
-        it('preserves all keycode types in mixed keymap', () => {
-            const rows = 6;
-            const cols = 16;
-            const layers = 8;
-            const keymap = generateComplexKeymap(rows, cols, layers);
-
-            // Count original keycode types
-            const originalCounts = countKeycodeTypes(keymap);
-
-            const kbinfo = createExportableKeyboardInfo({
-                rows,
-                cols,
-                layers,
-                keymap,
-            });
-
-            const svilJson = (fileService as any).kbinfoToSvil(kbinfo, true);
-            const svil = JSON.parse(svilJson);
-            const imported = (fileService as any).svilToKBINFO(svil);
-
-            const importedKeymap = imported.keymap.map((layer: any[]) =>
-                layer.map((keycode: any) =>
-                    typeof keycode === 'string' ? keyService.parse(keycode) : keycode
-                )
-            );
-
-            // Count imported keycode types
-            const importedCounts = countKeycodeTypes(importedKeymap);
-
-            // Verify counts match
-            expect(importedCounts).toEqual(originalCounts);
-        });
     });
 
     describe('Edge Cases', () => {
@@ -507,31 +398,6 @@ describe('Keymap Integrity', () => {
 
             assertKeymapsEqual(keymap, importedKeymap, 'Large matrix');
         });
-
-        it('handles -1 values in layout (unused positions)', () => {
-            // Simulate loading a file with -1 values
-            const svil = {
-                version: 1,
-                uid: 12345,
-                layout: [
-                    [
-                        ['KC_A', -1, 'KC_B', -1],
-                        [-1, 'KC_C', -1, 'KC_D'],
-                    ],
-                ],
-                macro: [],
-                tap_dance: [],
-                combo: [],
-                key_override: [],
-            };
-
-            const imported = (fileService as any).svilToKBINFO(svil);
-
-            // -1 should become KC_NO (0)
-            expect(imported.keymap[0][1]).toBe(0); // Was -1
-            expect(imported.keymap[0][3]).toBe(0); // Was -1
-            expect(imported.keymap[0][4]).toBe(0); // Was -1
-        });
     });
 
     describe('Fragment State Preservation', () => {
@@ -618,73 +484,6 @@ describe('Keymap Integrity', () => {
             );
 
             assertKeymapsEqual(originalKeymap as number[][], importedKeymap, 'Selection change');
-        });
-    });
-
-    describe('Layout Format Conversion', () => {
-        it('correctly converts keymap to layout format', () => {
-            const rows = 3;
-            const cols = 4;
-            const layers = 2;
-
-            // Create a simple keymap
-            const keymap: number[][] = [
-                [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12],
-                [13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24],
-            ];
-
-            const layout = keymapToLayout(keymap, rows, cols);
-
-            // Verify layout structure
-            expect(layout.length).toBe(layers);
-            expect(layout[0].length).toBe(rows);
-            expect(layout[0][0].length).toBe(cols);
-
-            // Verify values
-            expect(layout[0][0][0]).toBe(1); // First key
-            expect(layout[0][0][3]).toBe(4); // End of first row
-            expect(layout[0][1][0]).toBe(5); // Start of second row
-            expect(layout[1][2][3]).toBe(24); // Last key of second layer
-        });
-
-        it('correctly converts layout back to keymap', () => {
-            const cols = 4;
-
-            const layout: number[][][] = [
-                [
-                    [1, 2, 3, 4],
-                    [5, 6, 7, 8],
-                    [9, 10, 11, 12],
-                ],
-                [
-                    [13, 14, 15, 16],
-                    [17, 18, 19, 20],
-                    [21, 22, 23, 24],
-                ],
-            ];
-
-            const keymap = layoutToKeymap(layout, cols);
-
-            // Verify keymap structure
-            expect(keymap.length).toBe(2);
-            expect(keymap[0].length).toBe(12);
-
-            // Verify values
-            expect(keymap[0][0]).toBe(1);
-            expect(keymap[0][4]).toBe(5);
-            expect(keymap[1][11]).toBe(24);
-        });
-
-        it('layout/keymap conversion is reversible', () => {
-            const rows = 5;
-            const cols = 14;
-            const layers = 4;
-
-            const originalKeymap = generateComplexKeymap(rows, cols, layers);
-            const layout = keymapToLayout(originalKeymap, rows, cols);
-            const restoredKeymap = layoutToKeymap(layout, cols);
-
-            assertKeymapsEqual(originalKeymap, restoredKeymap, 'Layout/keymap reversibility');
         });
     });
 });

@@ -260,26 +260,6 @@ export function keymapToLayout(
 }
 
 /**
- * Convert layout format back to keymap (flat array per layer)
- * keymap[layer][row * cols + col] = keycode
- */
-export function layoutToKeymap(layout: number[][][], cols: number): number[][] {
-    const keymap: number[][] = [];
-
-    for (const layer of layout) {
-        const layerKeys: number[] = [];
-        for (const row of layer) {
-            for (const keycode of row) {
-                layerKeys.push(keycode);
-            }
-        }
-        keymap.push(layerKeys);
-    }
-
-    return keymap;
-}
-
-/**
  * Create a mock .svil file content
  */
 export function createSvilFileContent(kbinfo: KeyboardInfo): Record<string, unknown> {
@@ -329,45 +309,6 @@ export const KEYCODE_TYPES = {
     isModifiedKey: (code: number) => (code & 0xFF00) >= 0x0100 && (code & 0xFF00) <= 0x1F00,
     isUserKey: (code: number) => code >= 0x7E40 && code < 0x7E80,
 };
-
-/**
- * Count keycodes by type in a keymap
- */
-export function countKeycodeTypes(keymap: number[][]): Record<string, number> {
-    const counts: Record<string, number> = {
-        KC_NO: 0,
-        KC_TRNS: 0,
-        basic: 0,
-        macro: 0,
-        tapDance: 0,
-        layerMO: 0,
-        layerTO: 0,
-        layerTG: 0,
-        layerDF: 0,
-        modified: 0,
-        user: 0,
-        other: 0,
-    };
-
-    for (const layer of keymap) {
-        for (const code of layer) {
-            if (KEYCODE_TYPES.isKC_NO(code)) counts.KC_NO++;
-            else if (KEYCODE_TYPES.isKC_TRNS(code)) counts.KC_TRNS++;
-            else if (KEYCODE_TYPES.isMacro(code)) counts.macro++;
-            else if (KEYCODE_TYPES.isTapDance(code)) counts.tapDance++;
-            else if (KEYCODE_TYPES.isMO(code)) counts.layerMO++;
-            else if (KEYCODE_TYPES.isTO(code)) counts.layerTO++;
-            else if (KEYCODE_TYPES.isTG(code)) counts.layerTG++;
-            else if (KEYCODE_TYPES.isDF(code)) counts.layerDF++;
-            else if (KEYCODE_TYPES.isModifiedKey(code)) counts.modified++;
-            else if (KEYCODE_TYPES.isUserKey(code)) counts.user++;
-            else if (KEYCODE_TYPES.isBasicKey(code)) counts.basic++;
-            else counts.other++;
-        }
-    }
-
-    return counts;
-}
 
 /**
  * Create mock File object for testing file imports
