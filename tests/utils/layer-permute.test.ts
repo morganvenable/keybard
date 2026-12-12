@@ -174,8 +174,26 @@ describe('describeLayerReorder', () => {
         kb.combos = [{ cmbid: 0, keys: ['KC_A', 'KC_B'], output: 'MO(2)', options: 0 }];
         const plan = planLayerReorder(kb, [0, 2, 1, 3]);
         expect(describeLayerReorder(plan, layer => `L${layer}`)).toEqual([
-            'L2: layer 2 → 1', 'L1: layer 1 → 2', 'Updates 1 layer key, 1 combo so they still reach the same layers.',
+            'L2: layer 2 → 1', 'L1: layer 1 → 2', 'Also updates 1 layer key and 1 combo.',
         ]);
+    });
+
+    it('joins counts with commas and "and", in the singular or plural', () => {
+        const kb = board();
+        kb.keymap![0][1] = code('MO(1)');
+        kb.keymap![0][2] = code('MO(2)');
+        kb.keymap![0][3] = code('TG(1)');
+        kb.combos = [{ cmbid: 0, keys: ['KC_A', 'KC_B'], output: 'MO(2)', options: 0 }, { cmbid: 1, keys: ['KC_A', 'KC_C'], output: 'TO(1)', options: 0 }];
+        kb.tapdances = [{ idx: 0, tap: 'MO(1)', hold: 'KC_NO', doubletap: 'KC_NO', taphold: 'KC_NO', tapping_term: 200 }];
+        const name = (layer: number) => `L${layer}`;
+        expect(describeLayerReorder(planLayerReorder(kb, [0, 2, 1, 3]), name).at(-1)).toBe('Also updates 3 layer keys, 2 combos and 1 tap dance.');
+        kb.tapdances = [];
+        expect(describeLayerReorder(planLayerReorder(kb, [0, 2, 1, 3]), name).at(-1)).toBe('Also updates 3 layer keys and 2 combos.');
+        kb.combos = [];
+        kb.keymap![0] = [KC_A, code('MO(1)'), KC_TRNS, KC_TRNS];
+        expect(describeLayerReorder(planLayerReorder(kb, [0, 2, 1, 3]), name).at(-1)).toBe('Also updates 1 layer key.');
+        kb.keymap![0][1] = KC_TRNS;
+        expect(describeLayerReorder(planLayerReorder(kb, [0, 2, 1, 3]), name).at(-1)).toBe('No keys refer to the moved layers.');
     });
 });
 

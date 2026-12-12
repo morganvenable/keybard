@@ -350,17 +350,23 @@ export function defaultLayerCandidates(kb: KeyboardInfo): number[] {
     return [...found].sort((a, b) => a - b);
 }
 
+/** "a", "a and b", "a, b and c". */
+function joinList(items: string[]): string {
+    return items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`;
+}
+
 /** Lines for the confirmation: which layers change number, and what else gets rewritten. */
 export function describeLayerReorder(plan: LayerReorderPlan, name: (layer: number) => string): string[] {
     const lines = plan.order.flatMap((oldLayer, newLayer) => oldLayer === newLayer ? [] : [`${name(oldLayer)}: layer ${oldLayer} → ${newLayer}`]);
     const parts = ([
         ['layerKeys', 'layer key'], ['combos', 'combo'], ['tapdances', 'tap dance'], ['keyOverrides', 'key override'],
         ['altRepeatKeys', 'alt-repeat key'], ['leaders', 'leader sequence'], ['macros', 'macro'],
+        ['appRules', 'app rule'],
     ] as const).flatMap(([key, label]) => plan.counts[key] ? [`${plan.counts[key]} ${label}${plan.counts[key] === 1 ? '' : 's'}`] : []);
-    lines.push(parts.length ? `Updates ${parts.join(', ')} so they still reach the same layers.` : 'No keys refer to the moved layers.');
-    const rules = plan.counts.appRules;
-    const also = [...(rules ? [`${rules} app rule${rules === 1 ? '' : 's'}`] : []), ...(plan.counts.autoMouseLayers ? ['the Auto Mouse layers'] : [])];
-    if (also.length) lines.push(`Also moves ${also.join(' and ')}.`);
+    const keys = parts.filter(part => !part.includes('app rule'));
+    const moved = [...parts.filter(part => part.includes('app rule')), ...(plan.counts.autoMouseLayers ? ['the Auto Mouse layers'] : [])];
+    lines.push(keys.length ? `Also updates ${joinList(keys)}.` : 'No keys refer to the moved layers.');
+    if (moved.length) lines.push(`Also moves ${joinList(moved)}.`);
     return lines;
 }
 
