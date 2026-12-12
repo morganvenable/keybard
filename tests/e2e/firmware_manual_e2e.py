@@ -445,17 +445,6 @@ def main() -> int:
                 check(not errors, f"{label}: no page errors {errors}")
                 context.close()
 
-        # A thumb PCBA that says the other side: explained, with the support link; nothing retried.
-        context, page, errors, dialogs = open_firmware(browser, url, f"{BASE}&running=x4&sides=strap-same&speed=20", "light", PHONE)
-        section = page.get_by_test_id("firmware-section")
-        answer_sides(section, "left", "strap", primary="right")
-        note = section.get_by_test_id("side-note")
-        expect(note).to_contain_text("right thumb PCBA", timeout=20000)
-        check("https://www.svalboard.com/discord" in note.inner_text(), "strap: the support link")
-        layout(page, "strap")
-        shot(page, "17-sides-thumb-pcba")
-        context.close()
-
         # Before an update: the sheet asks first, then offers the update.
         context, page, errors, dialogs = open_firmware(browser, url, f"{BASE}&sides=same&open=update&speed=20", "light", PHONE)
         first = page.get_by_test_id("sheet-sides")

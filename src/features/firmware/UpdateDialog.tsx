@@ -132,7 +132,6 @@ export function UpdateDialog(p: UpdateDialogProps) {
                         <SideFix
                             bare
                             mode={ui.state.sideAsk.reason === "confirm" ? "confirm" : "fix"}
-                            from={ui.state.sideAsk.from}
                             restore={ui.state.sideAsk.restore}
                             sides={assessmentFromAsk(ui.state.sideAsk)}
                             suggested={ui.state.sideAsk.suggested}

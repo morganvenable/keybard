@@ -21,7 +21,6 @@ export interface SideActionHost {
 export async function applySideWrites(host: SideActionHost, writes: SideWrite[]): Promise<string | null> {
     const sides = host.sides;
     if (!sides) return "This keyboard can't set its sides from Keybard.";
-    const strap = (await sides.read())?.strap;
     for (const w of writes) {
         let status: number;
         // The half with USB restarts on its SET: watch from before it, so the old connection
@@ -37,7 +36,7 @@ export async function applySideWrites(host: SideActionHost, writes: SideWrite[])
         }
         if (status !== SideStatus.OK && status !== SideStatus.OTHER_ACCEPTED) {
             off();
-            return explainSideStatus(status, { role: w.role, wanted: w.side, strap: w.role === "usb" ? strap : undefined });
+            return explainSideStatus(status, { role: w.role, wanted: w.side });
         }
         if (w.role === "usb") {
             const until = host.clock.now() + 20_000;

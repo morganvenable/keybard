@@ -1,9 +1,9 @@
-// SIDE (0x33) on the mock board: each physical half's side, its source, its thumb strap,
-// and what an update to the one image does to them. Speaks the real reply bytes
-// (encodeSideGet), so the tests and the harness run the same codec as the keyboard.
+// SIDE (0x33) on the mock board: each physical half's side, its source, and what an update
+// to the one image does to them. Speaks the real reply bytes (encodeSideGet), so the tests
+// and the harness run the same codec as the keyboard.
 
 import {
-    CMD_SVIL_SIDE, SIDE_FLAG_RESTART, SideOp, SideSource, SideStatus, Strap, encodeSideGet, sideOf, strapSide,
+    CMD_SVIL_SIDE, SIDE_FLAG_RESTART, SideOp, SideSource, SideStatus, encodeSideGet, sideOf,
     type SideValue, type SvalTransport,
 } from "../side";
 import { SvalSideHost } from "../side-host";
@@ -13,8 +13,6 @@ import type { FakeSvalboard } from "./fake-board";
 export interface FakeSideHalf {
     side: SideValue;
     source: number;
-    /** Strap class: 0 none, 1 left, 4 right. */
-    strap: number;
 }
 
 export interface FakeSidesOptions {
@@ -28,9 +26,11 @@ export interface FakeSidesOptions {
     pendingReads?: number;
     /** GET fails until the update (so Keybard doesn't know the sides before it). */
     unreadableBefore?: boolean;
+    /** A SET to this half is refused with this status (older firmware sent 4). */
+    refuse?: Partial<Record<HalfRole, number>>;
 }
 
-const half = (h: Partial<FakeSideHalf> | undefined, fallback: SideValue): FakeSideHalf => ({ side: h?.side ?? fallback, source: h?.source ?? SideSource.NONE, strap: h?.strap ?? Strap.NONE });
+const half = (h: Partial<FakeSideHalf> | undefined, fallback: SideValue): FakeSideHalf => ({ side: h?.side ?? fallback, source: h?.source ?? SideSource.NONE });
 
 export class FakeSides implements SvalTransport {
     readonly halves: Record<HalfRole, FakeSideHalf>;
@@ -67,7 +67,6 @@ export class FakeSides implements SvalTransport {
             this.halves[role] = {
                 side: next?.side ?? was.side,
                 source: next?.source ?? (next?.side === undefined && !this.supportedBefore && was.side !== "unknown" ? SideSource.MIGRATED : was.source),
-                strap: next?.strap ?? was.strap,
             };
         }
     }
@@ -95,7 +94,7 @@ export class FakeSides implements SvalTransport {
             if (this.pendingReads > 0) this.pendingReads--;
             const pair = !connected ? "ok" : !reported ? "pending" : u.side === "unknown" || ot.side === "unknown" ? "no-side" : u.side === ot.side ? "same" : "ok";
             return encodeSideGet({
-                side: u.side, source: u.source, strap: u.strap, recordSide: u.side, recordSource: u.source,
+                side: u.side, source: u.source, recordSide: u.side, recordSource: u.source,
                 otherConnected: connected, otherReported: reported, otherSide: reported ? ot.side : "unknown", pair,
                 inputBlocked: pair !== "ok" || u.side === "unknown",
             });
@@ -118,8 +117,8 @@ export class FakeSides implements SvalTransport {
     private write(role: HalfRole, side: SideValue, source: number, restart: boolean): number {
         if (role === "other" && !this.otherConnected()) return SideStatus.OTHER_NOT_CONNECTED;
         const h = this.halves[role];
-        const strap = strapSide(h.strap);
-        if (strap && strap !== side) return SideStatus.STRAP_DISAGREES;
+        const refused = this.o.refuse?.[role];
+        if (refused !== undefined && side !== "unknown") return refused;
         // The new side takes effect at the next start; this mock applies it at once and restarts.
         this.halves[role] = { ...h, side, source: side === "unknown" ? SideSource.NONE : source };
         if (restart) this.board.restartForSide(role);

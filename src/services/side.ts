@@ -25,10 +25,16 @@ export const SIDE_RIGHT = 1;
 export const SIDE_UNKNOWN = 0xff;
 export const SIDE_NO_RECORD = 0xfe;
 
-/** 5: a one-side build, the release's left or right file (x4.2 on). */
+/**
+ * 5: a one-side build, the release's left or right file (x4.2 on). 4 (strap) came from
+ * older firmware, where the thumb PCBA could pick the side; it's a stored side like any other.
+ */
 export const SideSource = { NONE: 0, FACTORY: 1, KEYBARD: 2, MIGRATED: 3, STRAP: 4, BUILD: 5 } as const;
 
-/** The thumb strap read at startup. 4 is a right strap (the probe's RIGHT class). */
+/**
+ * The thumb strap read at startup. 4 is a right strap (the probe's RIGHT class). Current
+ * firmware always reports NONE: the strap never picks the side. Older firmware may still send the others.
+ */
 export const Strap = { NONE: 0, LEFT: 1, ANOMALY: 2, NOT_READ: 3, RIGHT: 4 } as const;
 
 export const PairState = { OK: 0, SAME: 1, NO_SIDE: 2, PENDING: 3 } as const;
@@ -39,7 +45,7 @@ export const SideStatus = {
     INVALID: 1,
     NO_RECORD_AREA: 2,
     WRITE_FAILED: 3,
-    /** The thumb strap says the other side: refused. */
+    /** Older firmware only: its thumb strap said the other side, so it refused. Current firmware never sends it. */
     STRAP_DISAGREES: 4,
     OTHER_NOT_CONNECTED: 5,
     /** The other half didn't answer (it runs older firmware). */
@@ -62,8 +68,6 @@ export type SideValue = Side | "unknown";
 export const sideCode = (s: Side): number => (s === "left" ? SIDE_LEFT : SIDE_RIGHT);
 export const sideOf = (code: number): SideValue => (code === SIDE_LEFT ? "left" : code === SIDE_RIGHT ? "right" : "unknown");
 export const oppositeSide = (s: Side): Side => (s === "left" ? "right" : "left");
-/** The strap's side, if it names one. */
-export const strapSide = (strap: number): Side | null => (strap === Strap.LEFT ? "left" : strap === Strap.RIGHT ? "right" : null);
 
 export type PairName = "ok" | "same" | "no-side" | "pending";
 const PAIRS: Record<number, PairName> = { 0: "ok", 1: "same", 2: "no-side", 3: "pending" };
@@ -73,9 +77,9 @@ export interface SideReport {
     format: number;
     /** The side this half (the one with USB) runs as now. */
     side: SideValue;
-    /** 0 none, 1 factory, 2 Keybard, 3 migrated, 4 strap, 5 the left or right file. */
+    /** 0 none, 1 factory, 2 Keybard, 3 migrated, 4 strap (older firmware), 5 the left or right file. */
     source: number;
-    /** 0 no strap, 1 left, 2 anomaly, 3 not read, 4 right. */
+    /** 0 no strap, 1 left, 2 anomaly, 3 not read, 4 right. Always 0 on current firmware; not used. */
     strap: number;
     strapRaw: number;
     /** The stored record: a side, "unknown" (cleared), or "none" (no record, or no room). */
@@ -98,7 +102,7 @@ export interface SideReport {
     usbHalf: boolean;
     /** This half runs the left or right file (x4.2 on): its side. Null on the one-image file. */
     buildSide: Side | null;
-    /** This half runs the file for the other side, and its thumb strap won. */
+    /** Older firmware only: this half runs the file for the other side, and its thumb strap won. Not used. */
     strapOverBuild: boolean;
 }
 

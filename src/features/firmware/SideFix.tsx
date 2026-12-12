@@ -44,8 +44,6 @@ export interface SideFixProps {
     onApply: (writes: SideWrite[]) => void;
     /** "fix": ask which half is plugged in. "confirm": show sides the firmware chose, "That's right" or "Swap". */
     mode?: "fix" | "confirm";
-    /** confirm: where the sides came from. */
-    from?: "migrated" | "strap" | null;
     /** The likely side of the plugged-in half: the main button. Null: no guess. */
     suggested?: Side | null;
     /** Keybard knew the plugged-in half's side before: "Keep the plugged-in half as the left half?". */
@@ -57,7 +55,7 @@ export interface SideFixProps {
     bare?: boolean;
 }
 
-export function SideFix({ sides, onApply, mode = "fix", from, suggested, restore, busy, note, bare }: SideFixProps) {
+export function SideFix({ sides, onApply, mode = "fix", suggested, restore, busy, note, bare }: SideFixProps) {
     const changed = mode === "fix" && sides.kind === "ok" ? "The halves came back with other sides than before." : null;
     const problem = mode === "confirm" ? null : sideProblem(sides) ?? changed;
     if (mode === "fix" && !problem) return null;
@@ -79,7 +77,7 @@ export function SideFix({ sides, onApply, mode = "fix", from, suggested, restore
                         The half plugged into your computer is the {sides.usb} half, and the half on the split cable is the {sides.other} half.
                     </p>
                     <p className="text-xs text-muted-foreground">
-                        {from === "strap" ? "The thumb PCBA set this." : "Each half kept the side of the firmware it ran before."}
+                        Each half kept the side of the firmware it ran before.
                     </p>
                     <div className="flex flex-wrap gap-2">
                         <Button variant="kb-primary" disabled={busy} data-side-action="confirm" onClick={() => onApply([])}>That's right</Button>

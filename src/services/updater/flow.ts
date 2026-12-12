@@ -24,7 +24,7 @@ import { chooseUploader, type UploadCaps } from "./upload";
 import { manualOwnsResetNotice } from "./manual";
 import { loadSvup, type SvupFile } from "./svup";
 import { isUf2, loadFirmwareFile } from "./uf2";
-import { SideSource, SideStatus, type Side, type SideValue } from "../side";
+import { SideStatus, type Side, type SideValue } from "../side";
 import {
     assessSides, currentSides, sidesSettling, explainSideStatus, planAfterUpdate, type HalfRole, type KnownSides,
     type SideAssessment, type SideWrite,
@@ -123,14 +123,14 @@ export interface SideAsk {
     reason: "unknown" | "same" | "confirm";
     /** Keybard knew the plugged-in half's side before: "Keep the plugged-in half as the left half?". */
     restore?: boolean;
-    /** confirm: where the sides came from (the per-hand build, or the thumb PCBA). */
-    from?: "migrated" | "strap" | null;
+    /** confirm: where the sides came from (the per-hand build). */
+    from?: "migrated" | null;
     /** The side to offer first, when Keybard can tell. */
     suggested: Side | null;
     /** The sides each half reports now. */
     usb: SideValue | null;
     other: SideValue | null;
-    /** Why the last write didn't take (e.g. the thumb strap), in plain words. */
+    /** Why the last write didn't take, in plain words. */
     note: string | null;
 }
 
@@ -984,7 +984,7 @@ export class UpdateFlow {
      * After the install, on one-image firmware: read both sides. Keybard never writes a side
      * by itself. A half that came back unknown or changed, or two halves on one side: it asks
      * which half is plugged in, the likely answer first. Sides the firmware chose (from the
-     * per-hand build or the thumb PCBA) are shown once: "That's right" or "Swap".
+     * per-hand build) are shown once: "That's right" or "Swap".
      */
     private async checkSides(): Promise<void> {
         const sides = this.host.sides;
@@ -997,16 +997,13 @@ export class UpdateFlow {
         let restoreWording = true;
         // The firmware picked the sides in this update only when Keybard didn't know them from
         // SIDE before it: a per-hand build before (the sides migrate now), or sides that weren't
-        // set or readable. Sides Keybard read before and finds again need no confirmation, even
-        // when they came from the thumb PCBA.
+        // set or readable. Sides Keybard read before and finds again need no confirmation.
         let firmwareChose = this.state.sidesFromSide === false || before.usb === null || before.other === null;
         /** The customer answered once: the firmware's choice needs no second confirmation. */
         let answered = false;
         let migrated = false;
         for (let round = 0; round < 5; round++) {
             const a = await this.readSides(sides);
-            const report = await sides.read();
-            const fromStrap = report?.source === SideSource.STRAP;
             const plan = planAfterUpdate(before, a, { firmwareChose: !answered && firmwareChose });
             migrated ||= plan.migrated || (firmwareChose && a.kind === "ok");
             if (plan.action === "none") {
@@ -1020,7 +1017,7 @@ export class UpdateFlow {
                 reason: plan.action === "confirm" ? "confirm" : a.kind === "same" ? "same" : "unknown",
                 suggested: plan.likelyUsb,
                 restore: plan.restore && restoreWording,
-                from: plan.action === "confirm" ? (fromStrap ? "strap" : "migrated") : null,
+                from: plan.action === "confirm" ? "migrated" : null,
                 ...now,
                 note,
             };
@@ -1049,14 +1046,13 @@ export class UpdateFlow {
                 before[role] = w ? w.side : cur === "left" || cur === "right" ? cur : null;
             }
             firmwareChose = false;
-            const strap = report?.strap;
             for (const w of writes) {
                 const status = await this.writeSide(sides, w);
                 if (status === SideStatus.OK || status === SideStatus.OTHER_ACCEPTED) { wrote.add(w.role); continue; }
-                note = explainSideStatus(status, { role: w.role, wanted: w.side, strap: w.role === "usb" ? strap : undefined });
+                note = explainSideStatus(status, { role: w.role, wanted: w.side });
                 restoreWording = false;
-                // Never retry a refused side. The half keeps the side its thumb PCBA gives it,
-                // so the likely answer for the plugged-in half follows from that.
+                // Never retry a refused side. The refused half keeps the side it has, so the
+                // likely answer for the plugged-in half follows from that.
                 if (w.role === "usb") { before.usb = null; before.other = null; } else { before.usb = w.side; before.other = null; }
                 break;
             }
