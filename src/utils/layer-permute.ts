@@ -170,9 +170,13 @@ export function planLayerReorder(kb: KeyboardInfo, order: number[], options: Lay
 
     // App rules and the Auto Mouse layer mask name layers by number, in 16-bit masks.
     const maskLayers = (mask: number) => Array.from({ length: SETTING_MASK_LAYERS }, (_, layer) => layer).filter(layer => (mask >>> layer) & 1);
+    // One line per blocked layer, naming the first setting that blocks it.
+    const blocked = new Set<number>();
     const reachable = (layers: number[], what: string, max = SETTING_MASK_LAYERS - 1) => {
         for (const layer of layers) {
-            if (layer < count && newOf[layer] > max) overflow.add(`${name(layer)} can't move to ${newOf[layer]}: ${what} can only name layers 0–${max}.`);
+            if (layer >= count || newOf[layer] <= max || blocked.has(layer)) continue;
+            blocked.add(layer);
+            overflow.add(`${what} can't use layer ${newOf[layer]}, so ${name(layer)} can't move there.`);
         }
     };
     const moveLayer = (layer: number | null): number | null =>
@@ -180,8 +184,8 @@ export function planLayerReorder(kb: KeyboardInfo, order: number[], options: Lay
     const moveMask = (mask: number) => permuteLayerMask(mask, order) & SETTING_MASK;
     if (kb.app_rules) {
         for (const rule of kb.app_rules) {
-            reachable([rule.defaultLayer, rule.frontLayer].filter((layer): layer is number => layer !== null), 'app rules');
-            reachable([...maskLayers(rule.onMask), ...maskLayers(rule.offMask)], 'app rule layer lists', appMaskMax(count));
+            reachable([rule.defaultLayer, rule.frontLayer].filter((layer): layer is number => layer !== null), 'App rules');
+            reachable([...maskLayers(rule.onMask), ...maskLayers(rule.offMask)], 'App rules', appMaskMax(count));
         }
         next.app_rules = tally(next.app_rules, 'appRules', rule => ({
             ...rule, defaultLayer: moveLayer(rule.defaultLayer), frontLayer: moveLayer(rule.frontLayer), onMask: moveMask(rule.onMask), offMask: moveMask(rule.offMask),
@@ -190,7 +194,7 @@ export function planLayerReorder(kb: KeyboardInfo, order: number[], options: Lay
     const mouseEntry = kb.custom_values?.find(entry => entry.key === AUTOMOUSE_MASK_KEY);
     if (mouseEntry) {
         const mask = maskFromData(mouseEntry.data);
-        reachable(maskLayers(mask), 'the Auto Mouse layers');
+        reachable(maskLayers(mask), 'Auto Mouse');
         // Written after the layer colors below, which rebuild custom_values.
         if (moveMask(mask) !== mask) counts.autoMouseLayers = 1;
     }
@@ -226,12 +230,12 @@ export function planLayerReorder(kb: KeyboardInfo, order: number[], options: Lay
     const triLayer = ['QK_TRI_LAYER_LOWER', 'QK_TRI_LAYER_UPPER'].map(key => KEYMAP[key]?.code).filter(code => code !== undefined);
     const codes = new Set(allKeycodes(kb));
     if ([1, 2, 3].some(layer => layer < count && newOf[layer] !== layer) && triLayer.some(code => codes.has(code))) {
-        warnings.push('Tri-layer keys (TL_LOWR, TL_UPPR) always use layers 1, 2 and 3, and this changes which layers those are.');
+        warnings.push("Your tri-layer keys always use layers 1–3, so they'll reach different layers.");
     }
     // Svalboard's layer toggle keys turn on layers 2–7 by number.
     const toggles = SV_LAYER_TOGGLES.flatMap(key => customKeycodeCodes(kb, key));
     if ([2, 3, 4, 5, 6, 7].some(layer => layer < count && newOf[layer] !== layer) && toggles.some(code => codes.has(code))) {
-        warnings.push('Layer toggle keys (SV_TOGGLE_23_67, SV_TOGGLE_45_67) always use layers 2 to 7, and this changes which layers those are.');
+        warnings.push("Your layer toggle keys always use layers 2–7, so they'll reach different layers.");
     }
 
     return { keyboard: next, order, counts, errors, warnings };
@@ -351,10 +355,12 @@ export function describeLayerReorder(plan: LayerReorderPlan, name: (layer: numbe
     const lines = plan.order.flatMap((oldLayer, newLayer) => oldLayer === newLayer ? [] : [`${name(oldLayer)}: layer ${oldLayer} → ${newLayer}`]);
     const parts = ([
         ['layerKeys', 'layer key'], ['combos', 'combo'], ['tapdances', 'tap dance'], ['keyOverrides', 'key override'],
-        ['altRepeatKeys', 'alt-repeat key'], ['leaders', 'leader sequence'], ['macros', 'macro'], ['appRules', 'app rule'],
+        ['altRepeatKeys', 'alt-repeat key'], ['leaders', 'leader sequence'], ['macros', 'macro'],
     ] as const).flatMap(([key, label]) => plan.counts[key] ? [`${plan.counts[key]} ${label}${plan.counts[key] === 1 ? '' : 's'}`] : []);
-    if (plan.counts.autoMouseLayers) parts.push('the Auto Mouse layers');
     lines.push(parts.length ? `Updates ${parts.join(', ')} so they still reach the same layers.` : 'No keys refer to the moved layers.');
+    const rules = plan.counts.appRules;
+    const also = [...(rules ? [`${rules} app rule${rules === 1 ? '' : 's'}`] : []), ...(plan.counts.autoMouseLayers ? ['the Auto Mouse layers'] : [])];
+    if (also.length) lines.push(`Also moves ${also.join(' and ')}.`);
     return lines;
 }
 

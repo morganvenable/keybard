@@ -147,7 +147,7 @@ describe('planLayerReorder', () => {
     it('warns when tri-layer keys are in use and layers 1–3 move', () => {
         const kb = board();
         kb.keymap![0][1] = code('QK_TRI_LAYER_LOWER');
-        expect(planLayerReorder(kb, [0, 2, 1, 3]).warnings[0]).toMatch(/Tri-layer/);
+        expect(planLayerReorder(kb, [0, 2, 1, 3]).warnings).toEqual(["Your tri-layer keys always use layers 1–3, so they'll reach different layers."]);
         expect(planLayerReorder(kb, [0, 1, 2, 3]).warnings).toEqual([]);
     });
 });
@@ -313,7 +313,14 @@ describe('app rules and Auto Mouse layers', () => {
         const plan = planLayerReorder(withRules(), moveLayerOrder(16, 1, 2));
         expect(plan.counts.appRules).toBe(2);
         expect(plan.counts.autoMouseLayers).toBe(1);
-        expect(describeLayerReorder(plan, layer => `L${layer}`).at(-1)).toBe('Updates 2 app rules, the Auto Mouse layers so they still reach the same layers.');
+        expect(describeLayerReorder(plan, layer => `L${layer}`).at(-1)).toBe('Also moves 2 app rules and the Auto Mouse layers.');
+        const one = withRules();
+        one.app_rules = [one.app_rules![0]];
+        one.custom_values = one.custom_values!.filter(v => v.key !== 'id_automouse_layer_mask');
+        expect(describeLayerReorder(planLayerReorder(one, moveLayerOrder(16, 1, 2)), layer => `L${layer}`).at(-1)).toBe('Also moves 1 app rule.');
+        const mouseOnly = withRules();
+        mouseOnly.app_rules = [];
+        expect(describeLayerReorder(planLayerReorder(mouseOnly, moveLayerOrder(16, 1, 2)), layer => `L${layer}`).at(-1)).toBe('Also moves the Auto Mouse layers.');
         // A move that touches neither leaves them out.
         const quiet = planLayerReorder(withRules(), moveLayerOrder(16, 8, 9));
         expect(quiet.counts.appRules).toBe(0);
@@ -322,15 +329,15 @@ describe('app rules and Auto Mouse layers', () => {
 
     it('refuses a move that takes an app rule or Auto Mouse layer past layer 15', () => {
         const kb = withRules(32);
-        expect(planLayerReorder(kb, moveLayerOrder(32, 1, 20)).errors.join(' ')).toMatch(/app rule/i);
+        expect(planLayerReorder(kb, moveLayerOrder(32, 1, 20)).errors).toEqual(["App rules can't use layer 20, so Layer 1 can't move there."]);
         expect([...allowedLayerMoves(kb, 1)].every(to => to <= 15)).toBe(true);
         const mouse = withRules(32);
         mouse.app_rules = [];
-        expect(planLayerReorder(mouse, moveLayerOrder(32, 1, 20)).errors.join(' ')).toMatch(/Auto Mouse/);
+        expect(planLayerReorder(mouse, moveLayerOrder(32, 1, 20)).errors).toEqual(["Auto Mouse can't use layer 20, so Layer 1 can't move there."]);
         // A layer nothing refers to can still go past 15.
         expect(planLayerReorder(kb, moveLayerOrder(32, 10, 20)).errors).toEqual([]);
         // On a 32-layer board an app rule's layer list can't take layer 15, whose bit the board ignores.
-        expect(planLayerReorder(kb, moveLayerOrder(32, 1, 15)).errors.join(' ')).toMatch(/app rule layer lists can only name layers 0–14/);
+        expect(planLayerReorder(kb, moveLayerOrder(32, 1, 15)).errors).toEqual(["App rules can't use layer 15, so Layer 1 can't move there."]);
         expect(allowedLayerMoves(kb, 1).has(15)).toBe(false);
         // Its front layer alone may.
         const front = withRules(32);
@@ -387,11 +394,11 @@ describe('Svalboard layer toggle keys', () => {
         kb.custom_keycodes = [{ name: 'SV_X', title: '', shortName: '' }, { name: 'SV_TOGGLE_23_67', title: '', shortName: '' }] as any;
         keyService.generateAllKeycodes(kb);
         kb.keymap![0][1] = keyService.parse('SV_TOGGLE_23_67');
-        expect(planLayerReorder(kb, moveLayerOrder(16, 2, 9)).warnings.join(' ')).toMatch(/SV_TOGGLE/);
+        expect(planLayerReorder(kb, moveLayerOrder(16, 2, 9)).warnings).toEqual(["Your layer toggle keys always use layers 2–7, so they'll reach different layers."]);
         expect(planLayerReorder(kb, moveLayerOrder(16, 8, 9)).warnings).toEqual([]);
         // In a combo output too.
         kb.keymap![0][1] = KC_TRNS;
         kb.combos = [{ cmbid: 0, keys: ['KC_A', 'KC_B'], output: 'SV_TOGGLE_23_67', options: 0 }];
-        expect(planLayerReorder(kb, moveLayerOrder(16, 1, 3)).warnings.join(' ')).toMatch(/SV_TOGGLE/);
+        expect(planLayerReorder(kb, moveLayerOrder(16, 1, 3)).warnings).toEqual(["Your layer toggle keys always use layers 2–7, so they'll reach different layers."]);
     });
 });
