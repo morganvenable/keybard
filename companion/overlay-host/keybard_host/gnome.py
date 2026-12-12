@@ -38,6 +38,7 @@ INTERFACE = NAME
 SOURCES = Path(__file__).resolve().parent / 'assets' / 'gnome-shell'
 CALL_TIMEOUT = 0.25
 RETRY = 5.0  # seconds between attempts to reach the session bus when it wasn't there
+BACKLOG = 32  # signals kept between reads; nothing reads them while App Layers is off
 
 # GNOME Shell's extension states (org.gnome.Shell.Extensions GetExtensionInfo 'state').
 STATE_ACTIVE = 1
@@ -88,6 +89,19 @@ def key_of(focus):
     return key, str(focus.get('app_name') or '').strip() or key
 
 
+class NewestQueue(queue.Queue):
+    """A queue that keeps only the newest `limit` items. Only the latest focus matters, and the
+    queue goes unread while no board has App Layers on."""
+
+    def __init__(self, limit=BACKLOG):
+        super().__init__()
+        self.limit = limit
+
+    def _put(self, item):
+        super()._put(item)
+        while len(self.queue) > self.limit: self.queue.popleft()
+
+
 class FocusLink:
     """A session bus connection that follows the extension: FocusChanged signals, and its bus name
     coming and going, land in a queue (jeepney's router thread receives them)."""
@@ -103,14 +117,16 @@ class FocusLink:
         self.jeepney, self.message_bus, self.timeout = jeepney, message_bus, timeout
         try: self.router = DBusRouter(open_dbus_connection(address))
         except Exception as e: raise BusError(str(e)) from e  # noqa: BLE001 - socket, auth or address errors
-        self.queue = queue.Queue()
-        focus = jeepney.MatchRule(type='signal', interface=INTERFACE, member='FocusChanged', path=PATH)
+        self.queue, self.owner = NewestQueue(), None
+        # The bus delivers FocusChanged only from the extension's name. Signals carry the sender's
+        # unique name, so the local filter has no sender; events() checks it against the owner.
+        focus = dict(type='signal', interface=INTERFACE, member='FocusChanged', path=PATH)
         owner = jeepney.MatchRule(type='signal', sender='org.freedesktop.DBus', interface='org.freedesktop.DBus',
                                   member='NameOwnerChanged', path='/org/freedesktop/DBus')
         owner.add_arg_condition(0, NAME)
         try:
-            self.filters = [self.router.filter(rule, queue=self.queue) for rule in (focus, owner)]
-            for rule in (focus, owner): self.call(message_bus.AddMatch(rule))
+            self.filters = [self.router.filter(rule, queue=self.queue) for rule in (jeepney.MatchRule(**focus), owner)]
+            for rule in (jeepney.MatchRule(sender=NAME, **focus), owner): self.call(message_bus.AddMatch(rule))
         except BusError:
             self.close(); raise
 
@@ -127,16 +143,27 @@ class FocusLink:
         j = self.jeepney
         return plain(self.call(j.new_method_call(j.DBusAddress(PATH, bus_name=NAME, interface=INTERFACE), 'GetFocus'))[0])
 
+    def name_owner(self):
+        """The extension's unique bus name, or None when it isn't on the bus."""
+        try: return str(self.call(self.message_bus.GetNameOwner(NAME))[0]) or None
+        except BusError: return None
+
     def events(self):
-        """('focus', dict) and ('owner', bool) since the last call, oldest first."""
-        out = []
+        """('focus', dict) and ('owner', bool) since the last call, oldest first. A FocusChanged
+        from anyone but the extension is dropped."""
+        out, asked = [], False
+        fields = self.jeepney.HeaderFields
         while True:
             try: msg = self.queue.get_nowait()
             except queue.Empty: return out
-            if msg.header.fields.get(self.jeepney.HeaderFields.member) == 'NameOwnerChanged':
+            if msg.header.fields.get(fields.member) == 'NameOwnerChanged':
+                self.owner = str(msg.body[2]) or None
                 out.append(('owner', bool(msg.body[2])))
             elif msg.body:
-                out.append(('focus', plain(msg.body[0])))
+                sender = msg.header.fields.get(fields.sender)
+                if sender != self.owner and not asked:  # first signal, or a missed owner change
+                    self.owner, asked = self.name_owner(), True
+                if sender and sender == self.owner: out.append(('focus', plain(msg.body[0])))
 
     def close(self):
         try: self.router.close()

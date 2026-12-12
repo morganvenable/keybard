@@ -16,14 +16,14 @@ STATE="${XDG_STATE_HOME:-$HOME/.local/state}/keybard-overlay"
 LOG="$STATE/overlay.log"
 mkdir -p "$STATE"
 
-platform=auto diagnose=0 desktop=0 args=()
+platform=auto diagnose=0 desktop=0 gnome_ext=0 args=()
 for a in "$@"; do
   case "$a" in
     --wayland) platform=wayland ;;
     --x11) platform=xcb ;;
     --diagnose) diagnose=1 ;;
     --install-desktop-entry) desktop=1 ;;
-    --install-gnome-extension) exec "$PY" -B -m keybard_host --install-gnome-extension ;;
+    --install-gnome-extension) gnome_ext=1 ;;
     *) args+=("$a") ;;
   esac
 done
@@ -73,6 +73,10 @@ fi
 
 export PYTHONPATH="$HERE/app" PYTHONNOUSERSITE=1 PYTHONDONTWRITEBYTECODE=1
 unset PYTHONHOME
+
+if [ "$gnome_ext" = 1 ]; then
+  exec "$PY" -B -m keybard_host --install-gnome-extension
+fi
 
 if [ "$diagnose" = 1 ]; then
   report="$HOME/keybard-overlay-report.txt"
