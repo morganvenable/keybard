@@ -29,6 +29,7 @@ import { assignComboHues } from "@/utils/combo-hues";
 import { comboInputs } from "@/utils/combo-membership";
 import { comboSentence } from "@/utils/combo-labels";
 import { comboName } from "@/utils/combo-names";
+import { isComboComplete } from "@/utils/combo-edit";
 
 const CombosPanel: React.FC = () => {
     const { keyboard, isConnected, setKeyboard } = useKeyboard();
@@ -153,6 +154,8 @@ const CombosPanel: React.FC = () => {
 
         const entry = keyboard.combos[index];
         const newOptions = entry.options ^ ComboOptions.ENABLED;
+        // A half-made combo can't be turned on; it can always be turned off.
+        if ((newOptions & ComboOptions.ENABLED) !== 0 && !isComboComplete(entry)) return;
 
         const updatedCombos = [...keyboard.combos];
         updatedCombos[index] = { ...entry, options: newOptions };
@@ -183,6 +186,7 @@ const CombosPanel: React.FC = () => {
                     x={0} y={0} w={1} h={1} row={-1} col={-1}
                     keycode={view.keycode}
                     label={view.label}
+                    fullName={view.name}
                     keyContents={content}
                     layerColor={hasContent ? "sidebar" : undefined}
                     className={hasContent ? "border-kb-key-border" : "bg-transparent border border-kb-gray-border"}

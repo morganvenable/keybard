@@ -1,6 +1,7 @@
 import "./BindingEditorContainer.css";
 
 import { FC, useCallback, useState, useEffect, useRef, KeyboardEvent } from "react";
+import { isComboComplete } from "@/utils/combo-edit";
 
 import OnOffToggle from "@/components/ui/OnOffToggle";
 import { usePanels } from "@/contexts/PanelsContext";
@@ -425,6 +426,8 @@ const BindingEditorContainer: FC<Props> = ({ shouldClose, inline = false, compac
                             label="Combo enabled"
                             value={(keyboard.combos[itemToEdit]?.options & ComboOptions.ENABLED) !== 0}
                             onToggle={async (enabled) => {
+                                // A half-made combo can't be turned on; it can always be turned off.
+                                if (enabled && !isComboComplete(keyboard.combos?.[itemToEdit])) return;
                                 const updatedKeyboard = structuredClone(keyboard);
                                 let options = updatedKeyboard.combos![itemToEdit].options;
                                 if (enabled) options |= ComboOptions.ENABLED;
@@ -473,6 +476,8 @@ const BindingEditorContainer: FC<Props> = ({ shouldClose, inline = false, compac
             label="Combo enabled"
             value={(keyboard.combos[itemToEdit]?.options & ComboOptions.ENABLED) !== 0}
             onToggle={async (enabled) => {
+                // A half-made combo can't be turned on; it can always be turned off.
+                if (enabled && !isComboComplete(keyboard.combos?.[itemToEdit])) return;
                 const updatedKeyboard = structuredClone(keyboard);
                 let options = updatedKeyboard.combos![itemToEdit].options;
                 if (enabled) options |= ComboOptions.ENABLED;
@@ -513,6 +518,7 @@ const BindingEditorContainer: FC<Props> = ({ shouldClose, inline = false, compac
             case "combos":
                 if (!keyboard.combos?.[itemToEdit]) return null;
                 return <BarToggle label="Combo enabled" value={(keyboard.combos[itemToEdit].options & ComboOptions.ENABLED) !== 0} onToggle={on => {
+                    if (on && !isComboComplete(keyboard.combos?.[itemToEdit])) return;
                     const u = structuredClone(keyboard); const e = u.combos![itemToEdit]; e.options = flip(e.options, ComboOptions.ENABLED, on); void save(u, "combo");
                 }} />;
             default:
@@ -594,7 +600,7 @@ const BindingEditorContainer: FC<Props> = ({ shouldClose, inline = false, compac
                                 type="button"
                                 aria-label={`Clear ${getEditorTitle()}`}
                                 onClick={() => setIsConfirmOpen(true)}
-                                className="rounded-full p-1.5 text-kb-gray-border dark:text-neutral-400 transition-all hover:bg-red-500 hover:text-white dark:hover:text-white focus:outline-none cursor-pointer"
+                                className="rounded-full p-1.5 text-kb-gray-border dark:text-neutral-400 transition-all hover:bg-red-500 hover:text-white dark:hover:text-white focus:outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-2 focus-visible:outline-kb-ink cursor-pointer"
                             >
                                 <Trash2 className="h-4 w-4" />
                             </button>
@@ -719,7 +725,7 @@ const BindingEditorContainer: FC<Props> = ({ shouldClose, inline = false, compac
                                         type="button"
                                         aria-label={`Clear ${getEditorTitle()}`}
                                         onClick={() => setIsConfirmOpen(true)}
-                                        className="rounded-full p-1 text-kb-gray-border dark:text-neutral-400 transition-all hover:bg-red-500 hover:text-white dark:hover:text-white focus:outline-none cursor-pointer bg-kb-gray-medium"
+                                        className="rounded-full p-1 text-kb-gray-border dark:text-neutral-400 transition-all hover:bg-red-500 hover:text-white dark:hover:text-white focus:outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-offset-2 focus-visible:outline-kb-ink cursor-pointer bg-kb-gray-medium"
                                     >
                                         <Trash2 className="h-5 w-5" />
                                     </button>

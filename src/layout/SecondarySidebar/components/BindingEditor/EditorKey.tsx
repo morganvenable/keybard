@@ -142,6 +142,7 @@ const EditorKey: FC<EditorKeyProps> = ({
                     x={0} y={0} w={1} h={1} row={-1} col={-1}
                     keycode={view.keycode}
                     label={view.label}
+                    fullName={view.name}
                     keyContents={keyContents}
                     selected={selected}
                     onClick={() => {

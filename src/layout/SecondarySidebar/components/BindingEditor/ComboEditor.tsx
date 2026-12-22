@@ -10,8 +10,8 @@ import { useBindingChanges } from "@/hooks/useBindingChanges";
 
 import EditorKey from "./EditorKey";
 import { BAR_KEY_PX, BAR_KEY_SIZE, BAR_KEY_VARIANT, BarEnd, BarRow, BarSep, BarSlot } from "./EditorBar";
-import { ComboEntry } from "@/types/keyboard.types";
-import { startNewCombo } from "@/utils/combo-edit";
+import { ComboEntry, ComboOptions } from "@/types/keyboard.types";
+import { isComboComplete, settleCombo } from "@/utils/combo-edit";
 import { COMBO_INPUT_REFUSED_EVENT, announceComboInputRefusal, comboInputRefusal } from "@/constants/leader-fallback";
 
 interface ComboEditorProps {
@@ -106,7 +106,7 @@ const ComboEditor: FC<ComboEditorProps> = ({ strip = false, bar = false, barEnd 
                 else combo.output = sourceVal;
 
                 combo.keys = newKeys;
-                combos[itemToEdit] = combo;
+                combos[itemToEdit] = settleCombo(combos[itemToEdit], combo);
             }
             const updatedKeyboard = { ...keyboard, combos };
             setKeyboard(updatedKeyboard);
@@ -128,7 +128,7 @@ const ComboEditor: FC<ComboEditorProps> = ({ strip = false, bar = false, barEnd 
                 } else {
                     combo.output = item.keycode;
                 }
-                combos[itemToEdit] = startNewCombo(combos[itemToEdit], combo);
+                combos[itemToEdit] = settleCombo(combos[itemToEdit], combo);
             }
             const updatedKeyboard = { ...keyboard, combos };
             setKeyboard(updatedKeyboard);
@@ -148,7 +148,7 @@ const ComboEditor: FC<ComboEditorProps> = ({ strip = false, bar = false, barEnd 
             } else {
                 combo.output = keycode;
             }
-            combos[itemToEdit] = startNewCombo(combos[itemToEdit], combo);
+            combos[itemToEdit] = settleCombo(combos[itemToEdit], combo);
         }
         const updatedKeyboard = { ...keyboard, combos };
         setKeyboard(updatedKeyboard);
@@ -193,6 +193,14 @@ const ComboEditor: FC<ComboEditorProps> = ({ strip = false, bar = false, barEnd 
 
     if (!currCombo) return <div className="p-5">Combo entry not found</div>;
 
+    // A combo runs only with two keys and an output; until then the board holds it off.
+    // (One loaded already on with fewer keys stays as it was until it is edited.)
+    const incompleteNote = isComboComplete(currCombo) ? null : (
+        <p role="status" data-combo-incomplete="" className="text-xs font-medium text-kb-ink">
+            {(currCombo.options & ComboOptions.ENABLED) !== 0 ? "Needs two keys and an output." : "Turns on with two keys and an output."}
+        </p>
+    );
+
     // Bar: [k1] + [k2] + [k3] + [k4] -> output, labeled, controls at the end.
     if (bar) {
         return (
@@ -207,6 +215,7 @@ const ComboEditor: FC<ComboEditorProps> = ({ strip = false, bar = false, barEnd 
                 <BarEnd>{barEnd}</BarEnd>
             </BarRow>
             {refusalNote}
+            {incompleteNote}
             </div>
         );
     }
@@ -227,6 +236,7 @@ const ComboEditor: FC<ComboEditorProps> = ({ strip = false, bar = false, barEnd 
                     {renderComboKey(currCombo.output, 4)}
                 </div>
                 {refusalNote}
+                {incompleteNote}
             </div>
         );
     }
@@ -250,6 +260,7 @@ const ComboEditor: FC<ComboEditorProps> = ({ strip = false, bar = false, barEnd 
                     {renderComboKey(currCombo.output, 4)}
                 </div>
                 {refusalNote}
+                {incompleteNote}
             </div>
         );
     }
@@ -287,6 +298,7 @@ const ComboEditor: FC<ComboEditorProps> = ({ strip = false, bar = false, barEnd 
             </div>
 
             {refusalNote}
+            {incompleteNote}
 
             {/* Info */}
             <div className="text-xs text-muted-foreground mt-2">

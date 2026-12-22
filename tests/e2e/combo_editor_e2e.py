@@ -11,13 +11,17 @@ Browser tests of the combo editor as a person uses it: the built app, the
      and the Modifiers row each sit on one line; nothing wraps alone.
   4. The review link ?demo=combos&theme=light&edit=combo:0 lands in the editor
      with the combo's name as the title.
-  5. A new combo starts on: with unused slots off, as a board reports them,
-     the first key in an unused slot turns the combo on. A combo turned off
-     stays off when its keys change.
+  5. A half-made combo stays off: with unused slots off, as a board reports
+     them, a combo turns on only once it has two keys and an output, and says
+     so meanwhile. A combo turned off stays off when its keys change.
   6. Rename a combo (nothing else), then change its keys and reload without
      keeping that change: the old keys come back with the new name.
   7. The same rule for leaders and alt-repeat keys: the first key in an unused
      slot turns it on.
+  8. Mouse buttons in a combo's slots and list row keep their mouse icon (they
+     look as on the keyboard, not like the number keys), a one-key combo loaded
+     from the board is left as it is, and its on/off and clear are reached and
+     used with Tab, Space and Enter.
 
 Scroll bars are drawn, as in a desktop browser: a hidden scroll bar gives the
 panel ~15px it does not have on a real screen.
@@ -267,17 +271,112 @@ def flow_new_combo_is_on(browser, url):
     open_combo(page, EMPTY_COMBO)
     expect(editor_slot(page, "Trigger key 1")).to_be_visible()
     assert not combo_on(page), "an unused slot reads as off before anything is in it"
+    note = page.locator("aside.detail-panel [data-combo-incomplete]:visible")
     click_layout_key(page, "Q")
-    expect(editor_slot(page, "Trigger key 1")).to_contain_text("Q")
+    expect(editor_slot(page, "Trigger key 1")).to_contain_text("Q", use_inner_text=True)
+    assert not combo_on(page), "one key is not a combo: it stays off"
+    expect(note).to_have_text("Turns on with two keys and an output.")
+    click_layout_key(page, "W")
+    expect(editor_slot(page, "Trigger key 2")).to_contain_text("W", use_inner_text=True)
+    assert not combo_on(page), "two keys and no output: it stays off"
+    # It can't be turned on yet.
+    page.get_by_role("group", name="Combo enabled").locator("visible=true").first.get_by_role(
+        "button", name="ON", exact=True).click()
+    assert not combo_on(page), "a half-made combo can't be turned on"
+    editor_slot(page, "Combo output").locator("div").first.click()
+    click_layout_key(page, "E")
+    expect(editor_slot(page, "Combo output")).to_contain_text("E", use_inner_text=True)
     expect(page.get_by_role("group", name="Combo enabled").locator("visible=true").first
            .get_by_role("button", name="ON", exact=True)).to_have_attribute("aria-pressed", "true")
+    expect(note).to_have_count(0)
     # A combo that was turned off stays off when its keys change.
     page.get_by_role("group", name="Combo enabled").locator("visible=true").first.get_by_role(
         "button", name="OFF", exact=True).click()
     assert not combo_on(page)
-    click_layout_key(page, "W")
-    expect(editor_slot(page, "Trigger key 2")).to_contain_text("W")
+    editor_slot(page, "Trigger key 3").locator("div").first.click()
+    click_layout_key(page, "R")
+    expect(editor_slot(page, "Trigger key 3")).to_contain_text("R", use_inner_text=True)
     assert not combo_on(page), "changing an existing combo's keys does not turn it back on"
+    assert not errors, errors
+    context.close()
+
+
+MOUSE_COMBO, ONE_KEY_COMBO = 12, 13
+
+
+def with_mouse_combos(route):
+    """Combo 12 is Mouse 3 + Mouse 1 -> Print Screen; combo 13 a one-key Mouse 1 combo, on."""
+    response = route.fetch()
+    try:
+        data = json.loads(response.text())
+    except ValueError:
+        route.fulfill(response=response)
+        return
+    combos = data.get("combo", [])
+    for combo in combos:
+        if all(k in ("KC_NO", "", None) for k in combo.get("keys", [])) and combo.get("output") in ("KC_NO", "", None):
+            combo["on"] = False
+    combos[MOUSE_COMBO] = {"on": True, "keys": ["KC_BTN3", "KC_BTN1", "KC_NO", "KC_NO"], "output": "KC_PSCR", "combo_term": 0}
+    combos[ONE_KEY_COMBO] = {"on": True, "keys": ["KC_BTN1", "KC_NO", "KC_NO", "KC_NO"], "output": "KC_PSCR", "combo_term": 0}
+    route.fulfill(response=response, body=json.dumps(data))
+
+
+def slot_has_icon(page: Page, name: str) -> bool:
+    return editor_slot(page, name).locator("svg").count() > 0
+
+
+def flow_mouse_labels_and_keyboard_access(browser, url):
+    context = browser.new_context(viewport={"width": 1440, "height": 900}, color_scheme="light", reduced_motion="reduce")
+    page = context.new_page()
+    errors = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    page.route("**/sval-default*.svil*", with_mouse_combos)
+    page.goto(f"{url}?{REVIEW}&theme=light")
+    page.locator("[data-keycap]:visible").first.wait_for(timeout=20000)
+    open_combos(page)
+    # The list row draws Mouse 3 and Mouse 1 with their mouse icon.
+    row = page.locator(f"[data-binding-row='{MOUSE_COMBO}']").first
+    expect(row).to_be_visible()
+    assert row.locator("svg").count() >= 2, "the list row's mouse buttons lost their icon"
+    open_combo(page, MOUSE_COMBO)
+    expect(editor_slot(page, "Trigger key 1")).to_contain_text("3", use_inner_text=True)
+    expect(editor_slot(page, "Trigger key 2")).to_contain_text("1", use_inner_text=True)
+    assert slot_has_icon(page, "Trigger key 1") and slot_has_icon(page, "Trigger key 2"), \
+        "Mouse 3 / Mouse 1 slots must show the mouse icon, not a bare number"
+    go_back(page)
+    # A one-key combo loaded from the board is left as it is (on) until it is edited.
+    open_combo(page, ONE_KEY_COMBO)
+    assert combo_on(page), "loaded data is not changed by opening it"
+    expect(page.locator("aside.detail-panel [data-combo-incomplete]:visible")).to_have_text("Needs two keys and an output.")
+    # Turn it off from the keyboard alone: Tab to OFF, Space.
+    off = page.get_by_role("group", name="Combo enabled").locator("visible=true").first.get_by_role("button", name="OFF", exact=True)
+    page.mouse.click(5, 5)
+    for _ in range(200):
+        page.keyboard.press("Tab")
+        if off.evaluate("el => el === document.activeElement"):
+            break
+    else:
+        raise AssertionError("Tab never reached the combo's OFF button")
+    outline = off.evaluate("el => getComputedStyle(el).outlineStyle + ' ' + getComputedStyle(el).outlineWidth")
+    assert outline.startswith("solid") or "auto" in outline, f"no visible focus ring on OFF ({outline})"
+    page.keyboard.press("Space")
+    assert not combo_on(page), "Space on OFF turns the combo off"
+    # Clear it from the keyboard: Tab to Clear, Enter, then Enter on the dialog's Clear.
+    clear = page.locator("aside.detail-panel").get_by_role("button", name=re.compile(r"^Clear Combo")).locator("visible=true").first
+    for _ in range(60):
+        page.keyboard.press("Tab")
+        if clear.evaluate("el => el === document.activeElement"):
+            break
+    else:
+        raise AssertionError("Tab never reached the combo's Clear button")
+    outline = clear.evaluate("el => getComputedStyle(el).outlineStyle")
+    assert outline != "none", "no visible focus ring on Clear"
+    page.keyboard.press("Enter")
+    confirm = page.get_by_role("dialog").get_by_role("button", name="Clear", exact=True)
+    expect(confirm).to_be_visible()
+    confirm.focus()
+    page.keyboard.press("Enter")
+    expect(editor_slot(page, "Trigger key 1")).not_to_contain_text("1", use_inner_text=True)
     assert not errors, errors
     context.close()
 
@@ -295,7 +394,7 @@ def flow_rename_then_edit_keys(browser, url):
     rename(page, title(page).get_by_role("button", name="Name this combo"), "Snap left")
     editor_slot(page, "Trigger key 2").locator("div").first.click()
     click_layout_key(page, "S")
-    expect(editor_slot(page, "Trigger key 2")).to_contain_text("S")
+    expect(editor_slot(page, "Trigger key 2")).to_contain_text("S", use_inner_text=True)
     expect(title(page).get_by_role("heading", level=2)).to_have_text("Snap left")
     go_back(page)
     expect(list_name(page, 1)).to_have_text("Snap left")
@@ -304,7 +403,7 @@ def flow_rename_then_edit_keys(browser, url):
     open_combos(page)
     expect(list_name(page, 1)).to_have_text("Snap left")
     open_combo(page, 1)
-    expect(editor_slot(page, "Trigger key 2")).not_to_contain_text("S")  # the key change was not kept
+    expect(editor_slot(page, "Trigger key 2")).not_to_contain_text("S", use_inner_text=True)  # the key change was not kept
     assert not errors, errors
     context.close()
 
@@ -419,9 +518,10 @@ def main() -> int:
         ("2. rename and clear a name", flow_rename_and_clear),
         ("3. editor row and Modifiers row on one line (light/dark, Normal/Medium/Small)", flow_one_line),
         ("4. the review link lands in the editor with the name", flow_review_link),
-        ("5. a new combo starts on; a combo turned off stays off when its keys change", flow_new_combo_is_on),
+        ("5. a half-made combo stays off; it turns on when complete; one turned off stays off", flow_new_combo_is_on),
         ("6. a renamed combo keeps its name when a later key change is not kept", flow_rename_then_edit_keys),
         ("7. a new leader and a new alt-repeat key start on", flow_new_leader_and_alt_repeat_are_on),
+        ("8. mouse buttons keep their icon; a loaded one-key combo is kept; on/off and clear by keyboard", flow_mouse_labels_and_keyboard_access),
     ]
     failed = 0
     with app_url() as url, sync_playwright() as p:

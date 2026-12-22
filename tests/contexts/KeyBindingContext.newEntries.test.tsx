@@ -1,4 +1,4 @@
-// The first key picked into a blank leader or alt-repeat slot turns it on, as for combos.
+// The first key picked into a blank leader or alt-repeat slot turns it on; a combo turns on once complete.
 import { describe, it, expect, vi } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 import { KeyBindingProvider, useKeyBinding } from '../../src/contexts/KeyBindingContext';
@@ -64,10 +64,29 @@ describe('new leaders, alt-repeat keys and combos start on', () => {
         act(() => { r.current.bind.assignKeycode('KC_E'); });
         expect(r.current.kb.keyboard!.alt_repeat_keys![1].options).toBe(0);
     });
-    it('a key picked into a blank combo turns it on', () => {
+    it('a key picked into a blank combo leaves it off until it has two keys and an output', () => {
         const r = setup();
         act(() => { r.current.bind.selectComboKey(0, 0); });
-        act(() => { r.current.bind.assignKeycode('KC_E'); });
+        act(() => { r.current.bind.assignKeycode('KC_BTN1'); });
+        expect(r.current.kb.keyboard!.combos![0].options & ComboOptions.ENABLED).toBe(0);
+        act(() => { r.current.bind.selectComboKey(0, 1); });
+        act(() => { r.current.bind.assignKeycode('KC_BTN3'); });
+        expect(r.current.kb.keyboard!.combos![0].options & ComboOptions.ENABLED).toBe(0);
+        act(() => { r.current.bind.selectComboKey(0, 4); });
+        act(() => { r.current.bind.assignKeycode('KC_PSCR'); });
         expect(r.current.kb.keyboard!.combos![0].options & ComboOptions.ENABLED).toBe(ComboOptions.ENABLED);
+    });
+    it('the board never gets a half-made combo turned on', async () => {
+        const { keyboardService } = await import('../../src/services/keyboard.service');
+        const update = vi.mocked(keyboardService.updateCombo);
+        update.mockClear();
+        const r = setup();
+        // Mouse 1 into the first slot, with the combo already marked on: the board must still get it off.
+        act(() => { r.current.kb.setKeyboard({ ...r.current.kb.keyboard!, combos: [{ cmbid: 0, keys: ['KC_NO', 'KC_NO', 'KC_NO', 'KC_NO'], output: 'KC_NO', options: ComboOptions.ENABLED }] }); });
+        act(() => { r.current.bind.selectComboKey(0, 0); });
+        act(() => { r.current.bind.assignKeycode('KC_BTN1'); });
+        await act(async () => { await new Promise((res) => setTimeout(res, 50)); });
+        expect(update).toHaveBeenCalled();
+        for (const [kb] of update.mock.calls) expect(kb.combos![0].options & ComboOptions.ENABLED).toBe(0);
     });
 });

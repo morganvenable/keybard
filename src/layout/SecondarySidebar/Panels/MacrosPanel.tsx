@@ -95,6 +95,7 @@ const MacrosPanel: React.FC<Props> = ({ isPicker }) => {
                         col={-1}
                         keycode={actionView.keycode}
                         label={actionView.label}
+                        fullName={actionView.name}
                         keyContents={actionView.keyContents}
                         variant="small"
                         layerColor="sidebar"

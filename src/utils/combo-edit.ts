@@ -7,18 +7,54 @@ const isEmptyKey = (kc: unknown) => kc === undefined || kc === null || kc === ""
 export const isBlankCombo = (combo: ComboEntry | undefined): boolean =>
     !combo || ((combo.keys ?? []).every(isEmptyKey) && isEmptyKey(combo.output));
 
-// New combos, leaders and alt-repeat keys start on: a slot the board has never
-// used reads back zeroed, which is off.
+// New leaders and alt-repeat keys start on, and new combos once they are
+// complete: a slot the board has never used reads back zeroed, which is off.
+
+/** The trigger keys that are set, in slot order. */
+const setKeys = (combo: ComboEntry | undefined): string[] => (combo?.keys ?? []).filter((k) => !isEmptyKey(k));
 
 /**
- * A new combo starts on. When an edit puts the first key or output into a
- * blank slot, the edited entry is turned on (its combo term is kept). Combos
- * that already had keys or an output keep their on/off as it is. Mutates and
- * returns `after`.
+ * A combo the board can run: at least two trigger keys and an output. With
+ * fewer keys it would fire on one key alone (Mouse 1 would stop clicking), and
+ * with no output it would swallow its keys.
  */
-export function startNewCombo(before: ComboEntry | undefined, after: ComboEntry): ComboEntry {
-    if (isBlankCombo(before) && !isBlankCombo(after)) after.options = (after.options ?? 0) | ComboOptions.ENABLED;
+export const isComboComplete = (combo: ComboEntry | undefined): boolean =>
+    !!combo && setKeys(combo).length >= 2 && !isEmptyKey(combo.output);
+
+/**
+ * The on/off of a combo edited in Keybard, so the board never runs a half-made
+ * one. An incomplete combo is off. A combo that becomes complete in this edit
+ * turns on, as a new combo does; one that was already complete keeps its
+ * on/off. Combos loaded from the board or a file are only settled when they
+ * are edited. Mutates and returns `after`.
+ */
+export function settleCombo(before: ComboEntry | undefined, after: ComboEntry): ComboEntry {
+    const options = after.options ?? 0;
+    if (!isComboComplete(after)) after.options = options & ~ComboOptions.ENABLED;
+    else if (!isComboComplete(before)) after.options = options | ComboOptions.ENABLED;
     return after;
+}
+
+/**
+ * The entry Keybard writes to the board for a combo edited in Keybard. The
+ * firmware reads trigger keys up to the first blank slot, so set keys are
+ * moved to the front: [A, -, B] is written [A, B, -]. An incomplete combo is
+ * written off, so the board holds it inert while keys are being picked.
+ */
+export function comboForBoard(combo: ComboEntry): ComboEntry {
+    const keys = setKeys(combo);
+    const length = Math.max(4, combo.keys?.length ?? 0);
+    const options = isComboComplete(combo) ? combo.options ?? 0 : (combo.options ?? 0) & ~ComboOptions.ENABLED;
+    return { ...combo, keys: [...keys, ...Array(length - keys.length).fill("KC_NO")], options };
+}
+
+/** A copy of `keyboard` whose combo `index` is what the board should get (comboForBoard). */
+export function withComboForBoard<T extends { combos?: ComboEntry[] }>(keyboard: T, index: number): T {
+    const entry = keyboard.combos?.[index];
+    if (!entry) return keyboard;
+    const combos = [...keyboard.combos!];
+    combos[index] = comboForBoard(entry);
+    return { ...keyboard, combos };
 }
 
 /** An unused leader slot: no sequence keys and no output. */

@@ -72,6 +72,7 @@ const TapdancePanel: React.FC<Props> = ({ isPicker = false }) => {
                     col={-1}
                     keycode={view.keycode}
                     label={view.label}
+                    fullName={view.name}
                     keyContents={content}
                     variant="small"
                     layerColor={hasContent ? "sidebar" : undefined}

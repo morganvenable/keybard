@@ -8,7 +8,7 @@ import { isTapdanceKeycode } from "@/utils/keys";
 import { isEditorInput } from "@/utils/editor-input";
 import { keyboardService } from "@/services/keyboard.service";
 import { prepareOverrideForEdit } from "@/utils/key-override";
-import { startNewAltRepeat, startNewCombo, startNewLeader } from "@/utils/combo-edit";
+import { settleCombo, startNewAltRepeat, startNewLeader, withComboForBoard } from "@/utils/combo-edit";
 import { announceComboInputRefusal, announceFallbackRefusal, comboInputRefusal, fallbackRefusal, FALLBACK_MODIFIER_REFUSAL, FALLBACK_NOT_CHARACTER, setLeaderFallback } from "@/constants/leader-fallback";
 import { KEYBOARD_EVENT_MAP } from "@/utils/keyboard-mapper";
 import { getOrderedKeyPositions, SerialMode } from "@/utils/serial-assignment";
@@ -350,8 +350,8 @@ export const KeyBindingProvider: React.FC<{ children: React.ReactNode }> = ({ ch
                         console.log("combo update debug: newKeys after", combo.keys);
                     }
 
-                    // The first key or output in a blank slot makes a new combo, which starts on.
-                    startNewCombo(originalCombo, combo);
+                    // A half-made combo stays off; it turns on once it has two keys and an output.
+                    settleCombo(originalCombo, combo);
 
                     // Capture comboId for closure
                     const cmbId = comboId;
@@ -362,7 +362,8 @@ export const KeyBindingProvider: React.FC<{ children: React.ReactNode }> = ({ ch
                         changeDesc,
                         async () => {
                             console.log(`Committing combo change: Combo ${cmbId}, Slot ${comboSlot} → ${keycodeName}`);
-                            await keyboardService.updateCombo(updatedKeyboard, cmbId);
+                            // The board gets the combo off until it is complete (comboForBoard).
+                            await keyboardService.updateCombo(withComboForBoard(updatedKeyboard, cmbId), cmbId);
                             await keyboardService.saveSvil();
                         },
                         {

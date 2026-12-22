@@ -91,6 +91,7 @@ const OverridesPanel: React.FC = () => {
                     x={0} y={0} w={1} h={1} row={-1} col={-1}
                     keycode={view.keycode}
                     label={view.label}
+                    fullName={view.name}
                     keyContents={content}
                     layerColor={hasContent ? "sidebar" : undefined}
                     className={hasContent ? "border-kb-key-border" : "bg-transparent border border-kb-gray-border"}
