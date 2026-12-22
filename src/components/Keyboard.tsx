@@ -2,6 +2,7 @@ import "./Keyboard.css";
 import { cn } from "@/lib/utils";
 
 import { getKeyLabel, getKeycodeName } from "@/utils/layers";
+import { keyView } from "@/utils/key-view";
 import React, { useCallback, useMemo, useEffect, useRef, useState } from "react";
 import { MATRIX_COLS, UNIT_SIZE } from "../constants/svalboard-layout";
 import { editorKeyLayout, editorYPos } from "@/utils/editor-key-layout";
@@ -833,9 +834,8 @@ export const Keyboard: React.FC<KeyboardProps> = ({
                     }
 
                     // Render Standard Key (or the underlying key if ghost is active)
-                    const { label: defaultLabel, keyContents } = getKeyLabel(keyboard, keycode);
-                    const keycodeName = getKeycodeName(keycode);
-                    const label = getLabelForKeycode(keycodeName, internationalLayout) || defaultLabel;
+                    // The same keycode, label and contents every other place draws this key with.
+                    const { keycode: keycodeName, label, keyContents } = keyView(keyboard, keycode, internationalLayout);
 
                     // Inspector and combos for this key. A transparent key describes, and shows the
                     // combos of, the key it falls through to.

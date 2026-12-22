@@ -10,6 +10,7 @@ import { usePanels } from "@/contexts/PanelsContext";
 import { useKeyboard } from "@/contexts/KeyboardContext";
 import { hoverBackgroundClasses, hoverBorderClasses, hoverHeaderClasses } from "@/utils/colors";
 import { getKeyContents } from "@/utils/keys";
+import { keyView } from "@/utils/key-view";
 import { KeyContent } from "@/types/keyboard.types";
 import DescriptionBlock from "@/layout/SecondarySidebar/components/DescriptionBlock";
 
@@ -22,7 +23,7 @@ const TapdancePanel: React.FC<Props> = ({ isPicker = false }) => {
     const { keyboard } = useKeyboard();
     const { assignKeycode } = useKeyBinding();
     const { selectedLayer } = useLayer();
-    const { layoutMode } = useLayoutSettings();
+    const { layoutMode, internationalLayout } = useLayoutSettings();
     const {
         setItemToEdit,
         setBindingTypeToEdit,
@@ -51,22 +52,13 @@ const TapdancePanel: React.FC<Props> = ({ isPicker = false }) => {
     };
 
     // Shared small key renderer
-    const renderSmallKey = (content: KeyContent, idx: number, tdIndex: number, slotName: string) => {
+    const renderSmallKey = (keycode: string, idx: number, tdIndex: number, slotName: string) => {
+        // Drawn exactly as the keyboard view draws this keycode.
+        const view = keyView(keyboard, keycode || "KC_NO", internationalLayout);
+        const content = view.keyContents as KeyContent;
         const hasContent =
             (content?.top && content?.top !== "KC_NO") ||
             (content?.str && content?.str !== "" && content?.str !== "KC_NO");
-
-        const label = (() => {
-            const str = content?.str;
-            if (!str) return "";
-            const parts = str.split('\n');
-            if (parts.length === 1) return parts[0];
-            const keycode = content?.top || "";
-            if (content?.type === 'modmask' && (keycode.includes("S(") || keycode.includes("LSFT") || keycode.includes("RSFT"))) {
-                return parts[0];
-            }
-            return parts[parts.length - 1];
-        })();
 
         return (
             <div className="w-[30px] h-[30px] relative" key={idx}>
@@ -78,8 +70,8 @@ const TapdancePanel: React.FC<Props> = ({ isPicker = false }) => {
                     h={1}
                     row={-1}
                     col={-1}
-                    keycode={content?.top || "KC_NO"}
-                    label={label}
+                    keycode={view.keycode}
+                    label={view.label}
                     keyContents={content}
                     variant="small"
                     layerColor={hasContent ? "sidebar" : undefined}
@@ -154,12 +146,12 @@ const TapdancePanel: React.FC<Props> = ({ isPicker = false }) => {
                                 </span>
                             </div>
                             <div className="grid grid-cols-2 gap-1">
-                                {stateContents.map((content, idx) => {
+                                {stateContents.map((_content, idx) => {
                                     const slotName = idx === 0 ? "tap" : idx === 1 ? "hold" : idx === 2 ? "taphold" : "doubletap";
                                     return (
                                         <div key={idx} className="flex flex-col items-center">
                                             <span className="text-[8px] text-gray-400 dark:text-neutral-400 mb-0.5">{states[idx].label}</span>
-                                            {renderSmallKey(content, idx, i, slotName)}
+                                            {renderSmallKey(states[idx].key, idx, i, slotName)}
                                         </div>
                                     );
                                 })}
@@ -235,9 +227,9 @@ const TapdancePanel: React.FC<Props> = ({ isPicker = false }) => {
 
                     const rowChildren = hasAssignment ? (
                         <div className="grid grid-cols-4 justify-items-center w-full max-w-[272px] ml-6">
-                            {stateContents.map((content, idx) => {
+                            {stateContents.map((_content, idx) => {
                                 const slotName = idx === 0 ? "tap" : idx === 1 ? "hold" : idx === 2 ? "taphold" : "doubletap";
-                                return renderSmallKey(content, idx, i, slotName);
+                                return renderSmallKey(states[idx].key, idx, i, slotName);
                             })}
                         </div>
                     ) : undefined;

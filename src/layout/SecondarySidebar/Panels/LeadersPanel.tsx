@@ -15,6 +15,7 @@ import { useLayoutSettings } from "@/contexts/LayoutSettingsContext";
 import { usePanels } from "@/contexts/PanelsContext";
 import { hoverBackgroundClasses, hoverBorderClasses, hoverHeaderClasses } from "@/utils/colors";
 import { getKeyContents } from "@/utils/keys";
+import { keyView } from "@/utils/key-view";
 import { Key } from "@/components/Key";
 import { KeyContent, LeaderOptions } from "@/types/keyboard.types";
 import { keyboardService } from "@/services/keyboard.service";
@@ -32,7 +33,7 @@ const LeadersPanel: React.FC = () => {
     const persistBinding = useBindingChanges();
     const { assignKeycode, isBinding, selectLeaderFallback, selectedTarget, clearSelection } = useKeyBinding();
     const { selectedLayer } = useLayer();
-    const { layoutMode } = useLayoutSettings();
+    const { layoutMode, internationalLayout } = useLayoutSettings();
     const {
         setItemToEdit,
         setBindingTypeToEdit,
@@ -200,27 +201,19 @@ const LeadersPanel: React.FC = () => {
 
 
     const renderSmallKey = (keycode: string, index: number, slot: "sequence" | "output", seqIndex: number | undefined, isEditing: boolean) => {
-        const content = getKeyContents(keyboard, keycode) as KeyContent;
+        // Drawn exactly as the keyboard view draws this keycode.
+        const view = keyView(keyboard, keycode || "KC_NO", internationalLayout);
+        const content = view.keyContents as KeyContent;
         const hasContent = keycode !== "KC_NO" && keycode !== "";
         const isSelected = isEditing && itemToEdit === index;
 
-        const label = (() => {
-            const str = content?.str;
-            if (!str) return "";
-            const parts = str.split('\n');
-            if (parts.length === 1) return parts[0];
-            if (content?.type === 'modmask' && (keycode.includes("S(") || keycode.includes("LSFT") || keycode.includes("RSFT"))) {
-                return parts[0];
-            }
-            return parts[parts.length - 1];
-        })();
         return (
             <div className="relative w-[30px] h-[30px]">
                 <Key
                     isRelative
                     x={0} y={0} w={1} h={1} row={-1} col={-1}
-                    keycode={keycode}
-                    label={label}
+                    keycode={view.keycode}
+                    label={view.label}
                     keyContents={content}
                     layerColor={hasContent ? "sidebar" : undefined}
                     className={cn(
