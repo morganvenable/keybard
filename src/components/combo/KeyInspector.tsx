@@ -10,7 +10,8 @@ import type { ComboEntry, KeyboardInfo } from "@/types/keyboard.types";
 import { useComboPreview } from "@/contexts/ComboPreviewContext";
 import { useLayoutSettings } from "@/contexts/LayoutSettingsContext";
 import { comboInputs, type ComboMembership } from "@/utils/combo-membership";
-import { comboSentence, shortKeyName } from "@/utils/combo-labels";
+import { comboSentence } from "@/utils/combo-labels";
+import { keyLabel } from "@/utils/key-text";
 import { hiddenOnKey } from "@/utils/combo-fold";
 import { comboName } from "@/utils/combo-names";
 import { layerHexFor } from "@/utils/combo-hues";
@@ -57,7 +58,9 @@ function Chip({ children, out = false, label, edge }: { children: React.ReactNod
 
 const Off = () => <span className="text-[11px] text-muted-foreground border border-kb-combo-chip-border rounded-full px-1.5">off</span>;
 
-export function ComboLine({ c, hue, name, notShown = false, showHue = true }: { c: ComboMembership; hue: number; name?: string; notShown?: boolean; showHue?: boolean }) {
+export function ComboLine({ c, hue, name, keyboard, notShown = false, showHue = true }: { c: ComboMembership; hue: number; name?: string; keyboard: KeyboardInfo; notShown?: boolean; showHue?: boolean }) {
+    const { internationalLayout } = useLayoutSettings();
+    const keyName = (k: string) => keyLabel(keyboard, k, internationalLayout);
     return (
         <li className="grid grid-cols-[18px_86px_1fr] items-center gap-x-2 min-h-6 text-[13px]" data-readout-combo={c.index} data-inspector-row="">
             <span className="inline-flex w-[18px] h-4 items-center justify-center">{showHue && <FoldGlyph hue={hue} disabled={!c.enabled} />}</span>
@@ -66,15 +69,15 @@ export function ComboLine({ c, hue, name, notShown = false, showHue = true }: { 
                 ? <span className="text-muted-foreground text-[12.5px] truncate" title={`Combo ${c.index}`} data-readout-combo-name="">{name}</span>
                 : <span className="text-muted-foreground tabular-nums text-[12.5px]">Combo {c.index}</span>}
             <span className="inline-flex items-center gap-[3px] flex-wrap min-w-0">
-                <span className="inline-flex items-center gap-[3px] flex-wrap" aria-label={comboSentence(c, name)}>
+                <span className="inline-flex items-center gap-[3px] flex-wrap" aria-label={comboSentence(c, name, keyName)}>
                     {c.inputs.map((x, i) => (
                         <React.Fragment key={i}>
                             {i > 0 && <span className="text-muted-foreground text-[11px]" aria-hidden="true">+</span>}
-                            <Chip>{shortKeyName(x)}</Chip>
+                            <Chip>{keyName(x)}</Chip>
                         </React.Fragment>
                     ))}
                     <span className="text-muted-foreground mx-0.5" aria-hidden="true">→</span>
-                    <Chip out>{shortKeyName(c.output)}</Chip>
+                    <Chip out>{keyName(c.output)}</Chip>
                 </span>
                 {!c.enabled && <Off />}
                 {notShown && <span className="text-[11px] text-muted-foreground" data-readout-not-shown="">not shown on key</span>}
@@ -248,7 +251,7 @@ export function KeyInspector({ keyboard, hues, className }: {
             summary = model.summary;
         } else {
             list = active.combos.map(i => membershipOf(combos, i)).filter((c): c is ComboMembership => !!c);
-            title = shortKeyName(active.keycode);
+            title = keyLabel(keyboard, active.keycode ?? "KC_NO", internationalLayout);
             meta = `in ${list.length} combo${list.length === 1 ? "" : "s"}`;
             summary = `${title}, ${meta}`;
         }
@@ -257,7 +260,7 @@ export function KeyInspector({ keyboard, hues, className }: {
         const capped = !pinned && list.length > HOVER_COMBO_CAP;
         const shownCombos = capped ? list.slice(0, HOVER_COMBO_CAP) : list;
         const comboLines = shownCombos.map(c => (
-            <ComboLine key={c.index} c={c} hue={hues.get(c.index) ?? 0} name={comboName(keyboard.cosmetic, c.index)} notShown={hidden.has(c.index)} showHue={indicators} />
+            <ComboLine key={c.index} c={c} keyboard={keyboard} hue={hues.get(c.index) ?? 0} name={comboName(keyboard.cosmetic, c.index)} notShown={hidden.has(c.index)} showHue={indicators} />
         ));
 
         const header = (

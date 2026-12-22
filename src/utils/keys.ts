@@ -3,6 +3,7 @@ import { customKeycodeShortName } from "@/constants/custom-keycode-labels";
 import { keyService } from "@/services/key.service";
 import { KeyboardInfo } from "@/types/keyboard.types";
 import { fallbackLegend, isLeaderKeycode, leaderFallbackKeycode } from "@/constants/leader-fallback";
+import { keyLabel } from "@/utils/key-text";
 
 /**
  * True if a keycode refers to a tap dance, e.g. "TD(3)" or its numeric form.
@@ -62,7 +63,8 @@ function describeMacro(KBINFO: KeyboardInfo, mid: any, macro?: any) {
             if (act[0] === "delay") {
                 mkey = act[1];
             } else {
-                mkey = act[1].replace("KC_", "");
+                // The key's name as Keybard writes it everywhere ("A", "-", "Space").
+                mkey = keyLabel(KBINFO, act[1]);
             }
             if (act[0] === "text") {
                 texts.push(act[1]);
@@ -240,6 +242,8 @@ export function getKeyContents(KBINFO: KeyboardInfo, keystr: any): any {
                 type: "leadfallback",
                 top: "Leader",
                 str: legend,
+                // The fallback's keycode, so Key can show it in the chosen key legends layout.
+                fallbackKeycode: String(keyService.canonical(fallback!)),
                 title: `Leader. No match types "${legend}".`,
             };
         }

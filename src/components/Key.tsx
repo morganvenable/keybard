@@ -7,6 +7,7 @@ import { getHeaderIcons, getCenterContent, getTypeIcon } from "@/utils/key-icons
 import { useKeyDrag } from "@/hooks/useKeyDrag";
 import { useLayoutSettings } from "@/contexts/LayoutSettingsContext";
 import { getKeyDisplayText } from "@/utils/key-display";
+import { getLabelForKeycode } from "@/components/Keyboards/layouts";
 import { FittedHeader, FittedLabel } from "@/components/FittedLabel";
 import { shortTileLabel } from "@/lib/tileLabel";
 import { ComboFold } from "@/components/combo/ComboFold";
@@ -366,8 +367,10 @@ export const Key = React.forwardRef<HTMLDivElement, KeyProps>((props, ref) => {
     // --- Sub-renderer for Leader with the board's fallback set: drawn like a layer-tap ---
     // "Leader" small on top, the fallback character big inside.
     if (keyContents?.type === "leadfallback") {
-        const legend = keyContents.unset ? "" : (keyContents.str ?? "");
-        const name = keyContents.title || "Leader";
+        // The fallback character in the chosen key legends layout (German KC_SCLN is "ö").
+        const layoutChar = keyContents.fallbackKeycode ? getLabelForKeycode(keyContents.fallbackKeycode, internationalLayout) : null;
+        const legend = keyContents.unset ? "" : (layoutChar && [...layoutChar].length === 1 ? layoutChar : (keyContents.str ?? ""));
+        const name = layoutChar && legend === layoutChar ? `Leader. No match types "${legend}".` : (keyContents.title || "Leader");
         return (
             <div
                 ref={ref}

@@ -4,13 +4,13 @@
 // Sections, in a fixed order, each present only when it has content:
 //   Action (or "Tap Dance N" / "Macro N"), Combos, Key Overrides, Alt Repeat, Leaders,
 //   Also Used In. The footer names the layer, position and matrix index.
-import { keyService } from "@/services/key.service";
 import { svalService } from "@/services/sval.service";
-import { getLabelForKeycode } from "@/components/Keyboards/layouts";
 import { AltRepeatKeyOptions, ComboOptions, LeaderOptions, type KeyboardInfo } from "@/types/keyboard.types";
 import { decomposeKeycode, type Modifier } from "@/utils/modifierUtils";
 import { comboTriggerCodes, type ComboMembership, type ComboMembershipIndex, buildComboMembershipIndex } from "@/utils/combo-membership";
-import { knownShortName, shortKeyName } from "@/utils/combo-labels";
+import { customKeycode, keyLabel, modLabel, oneShotMods, toCode, toStr } from "@/utils/key-text";
+
+export { keyLabel };
 
 /** Key override "enabled" option bit (firmware ko_option_t). */
 export const KEY_OVERRIDE_ENABLED = 1 << 7;
@@ -73,9 +73,6 @@ export interface KeyInspection {
 
 // ---------------------------------------------------------------- labels
 
-const MOD_LABEL: Record<Modifier, string> = { Ctrl: "Ctrl", Shift: "Shift", Alt: "Alt", Gui: "GUI" };
-const modLabel = (m: Modifier, right: boolean) => (right ? "Right " : "") + MOD_LABEL[m];
-
 /** 8-bit mod mask (LCTL LSFT LALT LGUI RCTL RSFT RALT RGUI), as key overrides store it. */
 export function modMaskLabels(mask: number): string[] {
     const out: string[] = [];
@@ -93,72 +90,6 @@ export function layerLabel(kb: KeyboardInfo, layer: number): string {
     const fallback = svalService.getLayerName(kb, layer);
     const own = name ?? (fallback.startsWith("Layer") ? undefined : fallback);
     return own && own !== `Layer ${layer}` && own !== String(layer) ? `Layer ${layer} ${truncate(own)}` : `Layer ${layer}`;
-}
-
-const toCode = (k: string | number | undefined | null): number => {
-    if (k == null || k === "") return KC_NO;
-    if (typeof k === "number") return k;
-    const n = Number(keyService.parse(k));
-    return Number.isFinite(n) ? n : KC_NO;
-};
-const toStr = (code: number) => String(keyService.stringify(code));
-
-function plainLabel(code: number, s: string, intl: string): string {
-    const known = knownShortName(s);
-    if (known) return known;
-    const intlLabel = getLabelForKeycode(s, intl);
-    // Layouts name letters in lowercase; keys and chips show them as capitals.
-    if (intlLabel) return intlLabel.length === 1 ? intlLabel.toUpperCase() : intlLabel.replace(/\n/g, " ");
-    const def = keyService.define(code);
-    if (def?.str && !/^0x/i.test(def.str)) return def.str.replace(/\n/g, " ");
-    return shortKeyName(s);
-}
-
-/** Short label for a keycode as it reads on a chip: like the key's own legend. */
-export function keyLabel(kb: KeyboardInfo | null | undefined, k: string | number, intl = "us"): string {
-    const code = toCode(k);
-    const s = typeof k === "string" && !/^\d+$/.test(k) ? String(keyService.canonical(k)) : toStr(code);
-    if (code === KC_NO) return "None";
-    if (code === KC_TRNS) return "Transparent";
-    if (code < 0x100) return plainLabel(code, s, intl);
-    const dk = decomposeKeycode(code);
-    if (dk) {
-        const mods = dk.modifiers.map(m => modLabel(m, dk.side === "right"));
-        const base = keyLabel(kb, dk.baseKeycode, intl);
-        if (dk.isModTap) return `${base === "None" ? "" : base + " / "}${mods.join("+")}`;
-        // Shifted symbols stringify to their own name (KC_EXLM): read them as a key.
-        if (!s.includes("(")) return plainLabel(code, s, intl);
-        return `${mods.join("+")} ${base}`;
-    }
-    let m: RegExpExecArray | null;
-    if (code >= 0x4000 && code <= 0x4fff) {
-        const base = keyLabel(kb, code & 0xff, intl);
-        return `${base === "None" ? "" : base + " / "}L${(code >> 8) & 0xf}`;
-    }
-    if ((m = /^(MO|TG|TT|OSL|TO|DF|PDF)\((\d+)\)$/.exec(s))) return `${m[1]} ${m[2]}`;
-    if ((m = /^TD\((\d+)\)$/.exec(s))) return `TD ${m[1]}`;
-    if ((m = /^M(\d+)$/.exec(s))) return `Macro ${m[1]}`;
-    if (code >= 0x52a0 && code <= 0x52bf) return `OSM ${oneShotMods(code).join("+")}`;
-    const user = customKeycode(kb, s);
-    if (user) return user.shortName.replace(/\\n|\n/g, " ");
-    const def = keyService.define(code);
-    if (def?.str && !/^0x/i.test(def.str)) return def.str.replace(/\n/g, " ");
-    return shortKeyName(s);
-}
-
-function oneShotMods(code: number): string[] {
-    const bits = code & 0x1f;
-    const right = !!(bits & 0x10);
-    return (["Ctrl", "Shift", "Alt", "Gui"] as Modifier[]).filter((_, i) => bits & (1 << i)).map(m => modLabel(m, right));
-}
-
-function customKeycode(kb: KeyboardInfo | null | undefined, s: string) {
-    let m: RegExpExecArray | null;
-    let idx: number | null = null;
-    if ((m = /^USER(\d+)$/.exec(s))) idx = parseInt(m[1], 10);
-    else if ((m = /^QK_USER(?:_(\d+))?$/.exec(s))) idx = m[1] ? parseInt(m[1], 10) : 0;
-    if (idx == null) return null;
-    return kb?.custom_keycodes?.[idx] ?? null;
 }
 
 const chip = (kb: KeyboardInfo, k: string | number, intl: string, out = false): Part => ({ t: "chip", label: keyLabel(kb, k, intl), out });
@@ -234,13 +165,13 @@ const MACRO_VERB: Record<string, string> = { down: "Down", up: "Up", tap: "Tap",
 const MACRO_STEP_CAP = 6;
 
 /** Text preview of a macro: its typed text, else its single-character keys. */
-export function macroPreview(actions: [string, string | number][]): string {
+export function macroPreview(actions: [string, string | number][], kb: KeyboardInfo | null = null, intl = "us"): string {
     const texts: string[] = [];
     const shorts: string[] = [];
     for (const [type, value] of actions) {
         if (type === "text") texts.push(String(value));
         else if (type !== "delay") {
-            const k = String(value).replace(/^KC_/, "");
+            const k = keyLabel(kb, String(value), intl);
             if (k.length === 1 && type !== "up") shorts.push(k);
         }
     }
@@ -307,7 +238,7 @@ function describeAction(kb: KeyboardInfo, code: number, intl: string): Action {
         const actions = mc?.actions || [];
         if (!mc) sec.rows.push({ label: "", parts: [{ t: "text", text: "Not Defined" }] });
         else {
-            const preview = macroPreview(actions);
+            const preview = macroPreview(actions, kb, intl);
             sec.rows.push({ label: "Steps", parts: [{ t: "text", text: String(actions.length) }, ...(preview ? [{ t: "text", text: preview, mono: true } as Part] : [])] });
             if (actions.length) {
                 const steps: Part[] = [];

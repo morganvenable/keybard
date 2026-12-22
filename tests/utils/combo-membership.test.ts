@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import { keyService } from "@/services/key.service";
 import { ComboOptions, type ComboEntry } from "@/types/keyboard.types";
 import { buildComboMembershipIndex, membershipCode } from "@/utils/combo-membership";
-import { shortKeyName, keyComboAriaLabel } from "@/utils/combo-labels";
+import { keyComboAriaLabel } from "@/utils/combo-labels";
+import { keyLabel } from "@/utils/key-text";
 
 const combo = (keys: string[], output = "KC_ESC", on = true): ComboEntry =>
     ({ cmbid: 0, keys: [...keys, "KC_NO", "KC_NO", "KC_NO", "KC_NO"].slice(0, 4), output, options: on ? ComboOptions.ENABLED : 0 });
@@ -54,14 +55,16 @@ describe("membershipCode", () => {
 });
 
 describe("combo labels", () => {
-    it("names keys briefly", () => {
-        expect(shortKeyName("KC_ESCAPE")).toBe("Esc");
-        expect(shortKeyName("LCTL(KC_C)")).toBe("Ctrl C");
-        expect(shortKeyName("LGUI_T(KC_TAB)")).toBe("Tab / GUI");
-        expect(shortKeyName("KC_J")).toBe("J");
+    it("names keys as the inspector does (keyLabel)", () => {
+        expect(keyLabel(null, "KC_ESCAPE")).toBe("Esc");
+        expect(keyLabel(null, "LCTL(KC_C)")).toBe("Ctrl C");
+        expect(keyLabel(null, "LGUI_T(KC_TAB)")).toBe("Tab / GUI");
+        expect(keyLabel(null, "KC_J")).toBe("J");
+        expect(keyLabel(null, "KC_BTN1")).toBe("Mouse 1");
+        expect(keyLabel(null, "MO(2)")).toBe("MO 2");
     });
     it("describes a key's combos for assistive tech", () => {
-        expect(keyComboAriaLabel("J", [{ index: 0, enabled: true, output: "KC_ESCAPE", inputs: ["KC_J", "KC_K"] }, { index: 4, enabled: false, output: "KC_ENTER", inputs: ["KC_D", "KC_J"] }]))
+        expect(keyComboAriaLabel("J", [{ index: 0, enabled: true, output: "KC_ESCAPE", inputs: ["KC_J", "KC_K"] }, { index: 4, enabled: false, output: "KC_ENTER", inputs: ["KC_D", "KC_J"] }], undefined, k => keyLabel(null, k)))
             .toBe("J: in 2 combos. Combo 0: J plus K gives Esc. Combo 4, off: D plus J gives Enter");
     });
 });

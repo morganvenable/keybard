@@ -17,7 +17,8 @@ import { Button } from "@/components/ui/button";
 import type { LayerEntry } from "@/types/layer-library";
 import { useKeyboard } from "@/contexts/KeyboardContext";
 import { Key } from "@/components/Key";
-import { getKeyLabel, getKeycodeName } from "@/utils/layers";
+import { keyView } from "@/utils/key-view";
+import { useOptionalLayoutSettings } from "@/contexts/LayoutSettingsContext";
 import { SVALBOARD_LAYOUT, MATRIX_COLS } from "@/constants/svalboard-layout";
 import { headerClasses } from "@/utils/colors";
 import { cn } from "@/lib/utils";
@@ -36,6 +37,7 @@ export const LayerPreviewModal: FC<LayerPreviewModalProps> = ({
     onCopy,
 }) => {
     const { keyboard } = useKeyboard();
+    const legendsLayout = useOptionalLayoutSettings()?.internationalLayout ?? "us";
     const [justCopied, setJustCopied] = useState(false);
 
     if (!layer) return null;
@@ -142,8 +144,8 @@ export const LayerPreviewModal: FC<LayerPreviewModalProps> = ({
 
                                 // Get keycode from the layer's keymap
                                 const keycode = layer.keymap[pos] || 0;
-                                const { label, keyContents } = getKeyLabel(mockKeyboard as any, keycode);
-                                const keycodeName = getKeycodeName(keycode);
+                                // Drawn as the keyboard view draws it, in the chosen key legends layout.
+                                const { keycode: keycodeName, label, keyContents } = keyView(mockKeyboard as any, keycode, legendsLayout);
 
                                 return (
                                     <Key

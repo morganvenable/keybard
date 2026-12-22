@@ -3,7 +3,7 @@ import { keyService } from "@/services/key.service";
 import { getLabelForKeycode } from "@/components/Keyboards/layouts";
 import { getKeyLabel } from "@/utils/layers";
 import { getKeyContents } from "@/utils/keys";
-import { keyLabel } from "@/utils/key-inspect";
+import { keyLabel } from "@/utils/key-text";
 
 /** What a `<Key>` needs to draw a keycode: its name, label and contents. */
 export interface KeyView {

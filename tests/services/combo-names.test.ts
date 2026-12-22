@@ -11,6 +11,7 @@ import { summarizeSvilChange } from '../../src/services/backup/diff-summary';
 import { ComboOptions, type ComboEntry, type KeyboardInfo } from '../../src/types/keyboard.types';
 import { comboName, comboNamesFromSvil, sameCombo, seedComboNames } from '../../src/utils/combo-names';
 import { comboSentence, keyComboAriaLabel } from '../../src/utils/combo-labels';
+import { keyLabel } from '../../src/utils/key-text';
 import { bindingEditorHeading, bindingEditorSubtitle, bindingEditorTitle } from '../../src/lib/bindingSpotlight';
 import { createTestKeyboardInfo } from '../fixtures/keyboard-info.fixture';
 
@@ -53,10 +54,11 @@ describe('combo name helpers', () => {
 
     it('puts the name in the screen reader sentence', () => {
         const m = { index: 3, enabled: true, inputs: ['KC_J', 'KC_K'], output: 'KC_ESC' };
-        expect(comboSentence(m)).toBe('Combo 3: J plus K gives Esc');
-        expect(comboSentence(m, 'Dictation')).toBe('Dictation (Combo 3): J plus K gives Esc');
-        expect(comboSentence({ ...m, enabled: false }, 'Dictation')).toBe('Dictation (Combo 3), off: J plus K gives Esc');
-        expect(keyComboAriaLabel('J', [m], { '3': 'Dictation' })).toBe('J: in 1 combo. Dictation (Combo 3): J plus K gives Esc');
+        const name = (k: string) => keyLabel(null, k);
+        expect(comboSentence(m, undefined, name)).toBe('Combo 3: J plus K gives Esc');
+        expect(comboSentence(m, 'Dictation', name)).toBe('Dictation (Combo 3): J plus K gives Esc');
+        expect(comboSentence({ ...m, enabled: false }, 'Dictation', name)).toBe('Dictation (Combo 3), off: J plus K gives Esc');
+        expect(keyComboAriaLabel('J', [m], { '3': 'Dictation' }, name)).toBe('J: in 1 combo. Dictation (Combo 3): J plus K gives Esc');
     });
 
     it('names the editor: "Editing Combo N" with the name under it, the card title the name', () => {

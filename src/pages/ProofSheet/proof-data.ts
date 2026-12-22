@@ -5,6 +5,7 @@
 
 import { KeyboardInfo, KeyContent } from "@/types/keyboard.types";
 import { getKeyContents } from "@/utils/keys";
+import { keyView, type KeyView } from "@/utils/key-view";
 
 /**
  * Mock KeyboardInfo with cosmetic layer names, sample macros, and tapdances
@@ -832,4 +833,9 @@ export const proofCategories: ProofCategory[] = [
  */
 export function getProofKeyContents(keycode: string): KeyContent | undefined {
     return getKeyContents(mockKeyboardInfo, keycode);
+}
+
+/** The keycode, label and contents the keyboard view would draw this key with. */
+export function getProofKeyView(keycode: string, layoutId: string): KeyView {
+    return keyView(mockKeyboardInfo, keycode, layoutId);
 }

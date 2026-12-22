@@ -34,7 +34,7 @@ import { useComboPreview, type PreviewFocus } from "@/contexts/ComboPreviewConte
 import { buildComboMembershipIndex, membershipCode, type ComboMembership } from "@/utils/combo-membership";
 import { assignComboHues } from "@/utils/combo-hues";
 import { keyComboAriaLabel } from "@/utils/combo-labels";
-import { keyLabel } from "@/utils/key-inspect";
+import { keyLabel } from "@/utils/key-text";
 import { KeyInspector } from "@/components/combo/KeyInspector";
 import { useFoldMotion } from "@/hooks/useFoldMotion";
 import type { KeyComboProps } from "./Key";
@@ -861,7 +861,7 @@ export const Keyboard: React.FC<KeyboardProps> = ({
                         focusSet: comboPreview.focusSet,
                         mode: comboPreview.mode,
                         palette: comboPreview.palette,
-                        ariaLabel: memberships.length ? keyComboAriaLabel(keyName, memberships, keyboard.cosmetic?.combos) : keyName,
+                        ariaLabel: memberships.length ? keyComboAriaLabel(keyName, memberships, keyboard.cosmetic?.combos, k => keyLabel(keyboard, k, internationalLayout)) : keyName,
                         pinned: comboPreview.isPinned(focus.id),
                         tabStop: (tabStopPos ?? firstKeyPos) === pos,
                         onOpenCombo: foldOpens,
