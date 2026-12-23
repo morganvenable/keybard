@@ -38,7 +38,7 @@ describe('tap dance keys as a picker', () => {
         const { container } = render(<TapdancePanel isPicker />);
         expect(screen.getByText('Tap Dance Keys')).toBeInTheDocument();
         // A slot key in a row picks its tap dance instead of opening it.
-        fireEvent.click(container.querySelector('[data-keycode="KC_LSFT"]')!);
+        fireEvent.click(container.querySelector('[data-keycode="KC_LSHIFT"]')!);
         expect(assignKeycode).toHaveBeenCalledWith('TD(0)');
         expect(screen.queryByRole('button', { name: /edit/i })).not.toBeInTheDocument();
         expect(panels.setItemToEdit).not.toHaveBeenCalled();

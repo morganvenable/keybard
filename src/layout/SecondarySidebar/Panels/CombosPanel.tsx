@@ -17,6 +17,7 @@ import { COMBO_TERM_QSID, ZERO_REPLACED_SETTINGS, effectiveSetting, parseSetting
 import { keyboardService } from "@/services/keyboard.service";
 import { hoverBackgroundClasses, hoverBorderClasses, hoverHeaderClasses } from "@/utils/colors";
 import { getKeyContents } from "@/utils/keys";
+import { keyView } from "@/utils/key-view";
 import { Key } from "@/components/Key";
 import { KeyContent, ComboOptions } from "@/types/keyboard.types";
 import { cn } from "@/lib/utils";
@@ -28,6 +29,7 @@ import { assignComboHues } from "@/utils/combo-hues";
 import { comboInputs } from "@/utils/combo-membership";
 import { comboSentence } from "@/utils/combo-labels";
 import { comboName } from "@/utils/combo-names";
+import { isComboComplete } from "@/utils/combo-edit";
 
 const CombosPanel: React.FC = () => {
     const { keyboard, isConnected, setKeyboard } = useKeyboard();
@@ -35,7 +37,7 @@ const CombosPanel: React.FC = () => {
     const persistBinding = useBindingChanges();
     const { assignKeycode } = useKeyBinding();
     const { selectedLayer } = useLayer();
-    const { layoutMode } = useLayoutSettings();
+    const { layoutMode, internationalLayout } = useLayoutSettings();
     const {
         setItemToEdit,
         setBindingTypeToEdit,
@@ -152,6 +154,8 @@ const CombosPanel: React.FC = () => {
 
         const entry = keyboard.combos[index];
         const newOptions = entry.options ^ ComboOptions.ENABLED;
+        // A half-made combo can't be turned on; it can always be turned off.
+        if ((newOptions & ComboOptions.ENABLED) !== 0 && !isComboComplete(entry)) return;
 
         const updatedCombos = [...keyboard.combos];
         updatedCombos[index] = { ...entry, options: newOptions };
@@ -170,26 +174,19 @@ const CombosPanel: React.FC = () => {
     };
 
     // Shared small key renderer
-    const renderSmallKey = (content: KeyContent, idx: number, comboIndex: number, slot: number) => {
+    const renderSmallKey = (keycode: string, idx: number, comboIndex: number, slot: number) => {
+        // Drawn exactly as the keyboard view draws this keycode.
+        const view = keyView(keyboard, keycode || "KC_NO", internationalLayout);
+        const content = view.keyContents as KeyContent;
         const hasContent = isKeyAssigned(content);
-        const label = (() => {
-            const str = content?.str;
-            if (!str) return "";
-            const parts = str.split('\n');
-            if (parts.length === 1) return parts[0];
-            const keycode = content?.top || "";
-            if (content?.type === 'modmask' && (keycode.includes("S(") || keycode.includes("LSFT") || keycode.includes("RSFT"))) {
-                return parts[0];
-            }
-            return parts[parts.length - 1];
-        })();
         return (
             <div key={idx} className="relative w-[30px] h-[30px]">
                 <Key
                     isRelative
                     x={0} y={0} w={1} h={1} row={-1} col={-1}
-                    keycode={content?.top || "KC_NO"}
-                    label={label}
+                    keycode={view.keycode}
+                    label={view.label}
+                    fullName={view.name}
                     keyContents={content}
                     layerColor={hasContent ? "sidebar" : undefined}
                     className={hasContent ? "border-kb-key-border" : "bg-transparent border border-kb-gray-border"}
@@ -211,6 +208,7 @@ const CombosPanel: React.FC = () => {
 
                     const inputs = [0, 1, 2, 3].map(idx => ({
                         content: getKeyContents(keyboard, combo.keys[idx] || "KC_NO") as KeyContent,
+                        keycode: combo.keys[idx] || "KC_NO",
                         id: idx
                     })).filter(k => isKeyAssigned(k.content));
 
@@ -249,11 +247,11 @@ const CombosPanel: React.FC = () => {
                                 {inputs.map((input, idx) => (
                                     <React.Fragment key={input.id}>
                                         {idx > 0 && <Plus className="w-2 h-2 text-gray-400 dark:text-neutral-400" />}
-                                        {renderSmallKey(input.content, input.id, i, input.id)}
+                                        {renderSmallKey(input.keycode, input.id, i, input.id)}
                                     </React.Fragment>
                                 ))}
                                 <ArrowRightFromLine className="w-3 h-3 text-gray-400 dark:text-neutral-400 mx-1" />
-                                {renderSmallKey(result, 4, i, 4)}
+                                {renderSmallKey(resultKeycode, 4, i, 4)}
                             </div>
                         </div>
                     );
@@ -315,6 +313,7 @@ const CombosPanel: React.FC = () => {
 
                     const inputs = [0, 1, 2, 3].map(idx => ({
                         content: getKeyContents(keyboard, combo.keys[idx] || "KC_NO") as KeyContent,
+                        keycode: combo.keys[idx] || "KC_NO",
                         id: idx
                     })).filter(k => isKeyAssigned(k.content));
 
@@ -330,11 +329,11 @@ const CombosPanel: React.FC = () => {
                             {inputs.map((input, idx) => (
                                 <React.Fragment key={input.id}>
                                     {idx > 0 && <Plus className="w-3 h-3 text-kb-ink" />}
-                                    {renderSmallKey(input.content, input.id, i, input.id)}
+                                    {renderSmallKey(input.keycode, input.id, i, input.id)}
                                 </React.Fragment>
                             ))}
                             <ArrowRightFromLine className="w-3 h-3 text-kb-ink mx-1" />
-                            {renderSmallKey(result, 4, i, 4)}
+                            {renderSmallKey(resultKeycode, 4, i, 4)}
                             <OnOffToggle
                                 value={enabled}
                                 onToggle={() => handleToggleEnabled(i)}

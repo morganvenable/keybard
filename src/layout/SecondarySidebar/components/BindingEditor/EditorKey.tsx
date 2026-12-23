@@ -3,7 +3,8 @@ import { Trash2 } from "lucide-react";
 import { Key } from "@/components/Key";
 import { useKeyboard } from "@/contexts/KeyboardContext";
 import { useLayer } from "@/contexts/LayerContext";
-import { getKeyContents } from "@/utils/keys";
+import { keyView } from "@/utils/key-view";
+import { useLayoutSettings } from "@/contexts/LayoutSettingsContext";
 import { keyService } from "@/services/key.service";
 import { hoverBackgroundClasses, hoverBorderClasses } from "@/utils/colors";
 import { DragItem, useDrag } from "@/contexts/DragContext";
@@ -11,7 +12,7 @@ import { DelayedTooltip, TooltipContent, TooltipTrigger } from "@/components/ui/
 
 interface EditorKeyProps {
     keycode: string;
-    label?: string; // Additional label to display (e.g. "Output", "1", "2")
+    label?: string; // Caption above the key (e.g. "Output"); never the key's legend
     selected?: boolean;
     onClick: () => void;
     onClear?: () => void;
@@ -62,6 +63,7 @@ const EditorKey: FC<EditorKeyProps> = ({
 }) => {
     const { keyboard } = useKeyboard();
     const { selectedLayer } = useLayer();
+    const { internationalLayout } = useLayoutSettings();
     const { isDragging, draggedItem, markDropConsumed } = useDrag();
     const [isDragHover, setIsDragHover] = useState(false);
     // Read onClear at drop time, not at drag start, so it sees current state.
@@ -72,7 +74,10 @@ const EditorKey: FC<EditorKeyProps> = ({
     const hoverBorderColor = hoverBorderClasses[layerColorName] || hoverBorderClasses["primary"];
     const hoverBackgroundColor = hoverBackgroundClasses[layerColorName] || hoverBackgroundClasses["primary"];
 
-    const keyContents = getKeyContents(keyboard!, keyService.canonical(keycode));
+    // The slot draws the key exactly as the keyboard view does: same keycode,
+    // label and contents (src/utils/key-view.ts), no label of its own.
+    const view = keyView(keyboard!, keyService.canonical(keycode || "KC_NO"), internationalLayout);
+    const keyContents = view.keyContents;
     const hasContent = (keyContents?.top && keyContents.top !== "KC_NO") ||
         (keyContents?.str && keyContents.str !== "KC_NO" && keyContents.str !== "");
     const clearSource = hasContent && clearOnDragOff && onClear
@@ -121,22 +126,6 @@ const EditorKey: FC<EditorKeyProps> = ({
         }
     };
 
-    // Calculate the correct label for display, respecting international layout overrides
-    const displayLabel = label || (() => {
-        if (!keyContents?.str) return "";
-        const parts = keyContents.str.split('\n');
-        if (parts.length === 1) return parts[0];
-
-        // For Modmask with Shift, prefer Top char
-        if (keyContents.type === 'modmask') {
-            if (keycode.includes("S(") || keycode.includes("LSFT") || keycode.includes("RSFT")) {
-                return parts[0];
-            }
-        }
-
-        // Default: prefer bottom/base
-        return parts[parts.length - 1];
-    })() || "";
     return (
         <div className={wrapperClassName}>
             {label && <span className={labelClassName}>{label}</span>}
@@ -151,9 +140,9 @@ const EditorKey: FC<EditorKeyProps> = ({
                 <Key
                     isRelative
                     x={0} y={0} w={1} h={1} row={-1} col={-1}
-                    keycode={keycode || "KC_NO"}
-                    label={displayLabel}
-                    forceLabel={!!displayLabel}
+                    keycode={view.keycode}
+                    label={view.label}
+                    fullName={view.name}
                     keyContents={keyContents}
                     selected={selected}
                     onClick={() => {
