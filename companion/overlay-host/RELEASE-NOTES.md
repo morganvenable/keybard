@@ -4,6 +4,16 @@ Keybard Overlay shows your Svalboard layout as a transparent overlay on your des
 
 This release is a portable ZIP for 64-bit Windows 10 and 11, not a signed installer, and a test build for Linux.
 
+## New in x4.6.13
+
+Goes with Svalboard firmware x4.6.13, and bundles the Keybard that next.keybard.svalboard.com now runs:
+
+- **Matrix Tester:** hold either ring finger's outward key for 2 seconds to leave, so it works with one half plugged in.
+- **Combos:** a combo stays off until it has two keys and an output, so a half-made one can't take over a key such as a mouse button.
+- **Combos:** the on/off switch and Clear work from the keyboard (Tab, then Space).
+- **Key names:** mouse buttons, Page Up/Down, Caps Lock, Print Screen and other long names show in full in the combo, tap dance, override, leader, Alt-Repeat and macro lists and editors.
+- **Key names:** the Key Inspector, printed layers, previews and Leader fallback legends name keys the way the keyboard does, in your chosen key legends.
+
 ## New in x4.6.12
 
 Goes with Svalboard firmware x4.6.12, and bundles the Keybard that next.keybard.svalboard.com now runs:
