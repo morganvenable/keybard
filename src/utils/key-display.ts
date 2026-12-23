@@ -9,6 +9,13 @@ import { getLabelForKeycode, US_SHIFT_ALIASES } from "@/components/Keyboards/lay
  * ("Caps\nLock", "Page\nUp") keep their first line, as before.
  */
 function unshiftedLegend(keysArr: string[], baseKeycode: string | null, layoutId: string): string | null {
+    // A one-character name (a letter key: "Z") takes the layout's character too, so
+    // German LCTL(KC_Z) and LGUI_T(KC_Z) show "Y" as the plain KC_Z key does.
+    if (keysArr.length === 1) {
+        if (!baseKeycode || [...keysArr[0]].length !== 1) return null;
+        const fromLayout = getLabelForKeycode(baseKeycode, layoutId);
+        return fromLayout && [...fromLayout].length === 1 ? fromLayout : null;
+    }
     // The second line of a symbol key is one or two symbols or digits; "Up" is a word.
     if (keysArr.length !== 2 || keysArr[0] === "Mouse" || !keysArr[1] || keysArr[1].length > 2 || /^\p{L}{2}$/u.test(keysArr[1])) return null;
     const fromLayout = baseKeycode ? getLabelForKeycode(baseKeycode, layoutId) : null;

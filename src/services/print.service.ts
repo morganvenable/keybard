@@ -1,6 +1,5 @@
 // Print service - generate printable keyboard layout views
 import type { KeyboardInfo } from '../types/keyboard.types';
-import { keyService } from './key.service';
 
 // KC_NO = 0x0000, KC_TRNS = 0x0001
 const KC_NO = 0x0000;
@@ -44,34 +43,6 @@ export class PrintService {
     }
 
     return layers;
-  }
-
-  /**
-   * Convert a keycode to display string
-   */
-  getKeycodeDisplay(keycode: number): { text: string; isEmpty: boolean } {
-    if (keycode === KC_NO) {
-      return { text: '', isEmpty: true };
-    }
-    if (keycode === KC_TRNS) {
-      return { text: '▽', isEmpty: false }; // Unicode down-pointing triangle for transparent
-    }
-
-    const keyString = keyService.stringify(keycode);
-    // Simplify common keycodes for display
-    let displayText = keyString
-      .replace(/^KC_/, '')
-      .replace(/^LCTL\(/, 'C-')
-      .replace(/^LSFT\(/, 'S-')
-      .replace(/^LALT\(/, 'A-')
-      .replace(/^LGUI\(/, 'G-')
-      .replace(/^RCTL\(/, 'RC-')
-      .replace(/^RSFT\(/, 'RS-')
-      .replace(/^RALT\(/, 'RA-')
-      .replace(/^RGUI\(/, 'RG-')
-      .replace(/\)$/, '');
-
-    return { text: displayText, isEmpty: false };
   }
 
   /**

@@ -28,6 +28,7 @@ import { useComboPreview } from "@/contexts/ComboPreviewContext";
 import { assignComboHues } from "@/utils/combo-hues";
 import { comboInputs } from "@/utils/combo-membership";
 import { comboSentence } from "@/utils/combo-labels";
+import { keyLabel } from "@/utils/key-text";
 import { comboName } from "@/utils/combo-names";
 import { isComboComplete } from "@/utils/combo-edit";
 
@@ -62,7 +63,7 @@ const CombosPanel: React.FC = () => {
         const combo = keyboard.combos?.[i];
         const inputs = comboInputs(combo);
         if (!combo || !inputs.length) return row;
-        const label = comboSentence({ index: i, enabled: isEnabled(combo.options), output: combo.output, inputs }, comboName(keyboard.cosmetic, i));
+        const label = comboSentence({ index: i, enabled: isEnabled(combo.options), output: combo.output, inputs }, comboName(keyboard.cosmetic, i), k => keyLabel(keyboard, k, internationalLayout));
         return <ComboPreviewRow key={i} index={i} ariaLabel={label}>{row}</ComboPreviewRow>;
     };
     /** A named combo's name, as the title line of its row, over its keys. */

@@ -5,6 +5,8 @@
 import type { FC } from "react";
 import { Key } from "@/components/Key";
 import type { KeyContent } from "@/types/keyboard.types";
+import { useLayoutSettings } from "@/contexts/LayoutSettingsContext";
+import { getProofKeyView } from "./proof-data";
 
 interface KeyProofRowProps {
     keycode: string;
@@ -23,8 +25,11 @@ const KeyProofRow: FC<KeyProofRowProps> = ({
     selected,
     hasPendingChange,
 }) => {
-    // Get display label from keyContents or keycode
-    const label = keyContents?.str || keycode.replace("KC_", "");
+    // Drawn exactly as the keyboard view draws it, in the chosen key legends
+    // layout, so the proof sheet shows what a person sees on the keyboard.
+    const { internationalLayout } = useLayoutSettings();
+    const view = getProofKeyView(keycode, internationalLayout);
+    const label = view.label;
 
     return (
         <div className="flex flex-row items-center gap-4 py-2 px-3 hover:bg-gray-50 dark:hover:bg-neutral-800 rounded-lg transition-colors">
@@ -46,12 +51,12 @@ const KeyProofRow: FC<KeyProofRowProps> = ({
                         y={0}
                         w={1}
                         h={1}
-                        keycode={keycode}
+                        keycode={view.keycode}
                         label={label}
                         row={0}
                         col={0}
                         layerColor={layerColor}
-                        keyContents={keyContents}
+                        keyContents={view.keyContents ?? keyContents}
                         isRelative={true}
                         disableHover={true}
                         selected={selected}
@@ -69,12 +74,12 @@ const KeyProofRow: FC<KeyProofRowProps> = ({
                         y={0}
                         w={1}
                         h={1}
-                        keycode={keycode}
+                        keycode={view.keycode}
                         label={label}
                         row={0}
                         col={0}
                         layerColor={layerColor}
-                        keyContents={keyContents}
+                        keyContents={view.keyContents ?? keyContents}
                         isRelative={true}
                         disableHover={true}
                         selected={selected}
@@ -92,12 +97,12 @@ const KeyProofRow: FC<KeyProofRowProps> = ({
                         y={0}
                         w={1}
                         h={1}
-                        keycode={keycode}
+                        keycode={view.keycode}
                         label={label}
                         row={0}
                         col={0}
                         layerColor={layerColor}
-                        keyContents={keyContents}
+                        keyContents={view.keyContents ?? keyContents}
                         isRelative={true}
                         disableHover={true}
                         selected={selected}

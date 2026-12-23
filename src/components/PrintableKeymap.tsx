@@ -1,13 +1,18 @@
 import React from 'react';
 import { SVALBOARD_LAYOUT } from '@/constants/svalboard-layout';
-import { printService, type PrintableLayer } from '@/services/print.service';
-import { getKeyLabel } from '@/utils/layers';
+import type { PrintableLayer } from '@/services/print.service';
+import { keyLabel } from '@/utils/key-text';
+
+const KC_NO = 0;
+const KC_TRNS = 1;
 import type { KeyboardInfo } from '@/types/keyboard.types';
 import './PrintableKeymap.css';
 
 interface PrintableKeymapProps {
   keyboard: KeyboardInfo;
   layers: PrintableLayer[];
+  /** Key legends layout the keys are named in (German KC_Z prints "Y"). */
+  layoutId?: string;
 }
 
 // Smaller unit size for print (fits better on paper)
@@ -17,7 +22,7 @@ const PRINT_UNIT_SIZE = 36;
  * A print-optimized keyboard layout that shows all non-empty layers
  * This component is hidden on screen but visible when printing
  */
-export const PrintableKeymap: React.FC<PrintableKeymapProps> = ({ keyboard, layers }) => {
+export const PrintableKeymap: React.FC<PrintableKeymapProps> = ({ keyboard, layers, layoutId = 'us' }) => {
   // Calculate keyboard dimensions
   let maxX = 0;
   let maxY = 0;
@@ -56,11 +61,9 @@ export const PrintableKeymap: React.FC<PrintableKeymapProps> = ({ keyboard, laye
             {Object.entries(SVALBOARD_LAYOUT).map(([matrixPos, layout]) => {
               const pos = Number(matrixPos);
               const keycode = layer.keymap[pos] || 0;
-              const { text, isEmpty } = printService.getKeycodeDisplay(keycode);
-
-              // Get label from keyboard info for better display
-              const { label: kbLabel } = getKeyLabel(keyboard, keycode);
-              const displayText = kbLabel && kbLabel !== 'KC_NO' ? kbLabel : text;
+              // The key's name as Keybard writes it everywhere (src/utils/key-text.ts).
+              const isEmpty = keycode === KC_NO;
+              const displayText = isEmpty ? '' : keycode === KC_TRNS ? '▽' : keyLabel(keyboard, keycode, layoutId);
 
               const style: React.CSSProperties = {
                 left: `${layout.x * PRINT_UNIT_SIZE}px`,

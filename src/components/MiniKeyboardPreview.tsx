@@ -10,7 +10,8 @@ import { useKeyboard } from "@/contexts/KeyboardContext";
 import { SVALBOARD_LAYOUT } from "@/constants/svalboard-layout";
 import { THUMB_OFFSET_U } from "@/constants/keyboard-visuals";
 import { PreviewKey } from "./PreviewKey";
-import { getKeyLabel, getKeycodeName } from "@/utils/layers";
+import { keyView } from "@/utils/key-view";
+import { useOptionalLayoutSettings } from "@/contexts/LayoutSettingsContext";
 
 interface MiniKeyboardPreviewProps {
     /** Flat array of keycodes for this layer */
@@ -29,6 +30,7 @@ export const MiniKeyboardPreview: FC<MiniKeyboardPreviewProps> = ({
     unitSize = 30,
 }) => {
     const { keyboard } = useKeyboard();
+    const legendsLayout = useOptionalLayoutSettings()?.internationalLayout ?? "us";
 
     // Get the layout to use - prefer current keyboard's layout, fallback to default
     const keyboardLayout = useMemo(() => {
@@ -76,8 +78,8 @@ export const MiniKeyboardPreview: FC<MiniKeyboardPreviewProps> = ({
                 const pos = Number(matrixPos);
                 const keycode = keymap[pos] || 0;
 
-                const { label, keyContents } = getKeyLabel(mockKeyboardInfo, keycode);
-                const keycodeName = getKeycodeName(keycode);
+                // Drawn as the keyboard view draws it, in the chosen key legends layout.
+                const { keycode: keycodeName, label, keyContents } = keyView(mockKeyboardInfo, keycode, legendsLayout);
 
                 // Apply thumb offset for non-fragment layouts
                 const yPos = (!useFragmentLayout && layout.y >= 6) ? layout.y + THUMB_OFFSET_U : layout.y;

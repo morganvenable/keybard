@@ -7,6 +7,8 @@ import type { KeyboardInfo } from '@/types/keyboard.types';
 interface PrintEventDetail {
   keyboard: KeyboardInfo;
   layers: PrintableLayer[];
+  /** Key legends layout the keys are named in. */
+  layoutId?: string;
 }
 
 /**
@@ -73,6 +75,7 @@ export const PrintableKeymapWrapper: React.FC = () => {
       <PrintableKeymap
         keyboard={printData.keyboard}
         layers={printData.layers}
+        layoutId={printData.layoutId}
       />
     </div>,
     document.body

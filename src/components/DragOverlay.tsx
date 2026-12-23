@@ -1,5 +1,4 @@
 import { Key } from "@/components/Key";
-import EditorKey from "@/layout/SecondarySidebar/components/EditorKey";
 import React from "react";
 import { createPortal } from "react-dom";
 import { useDrag } from "@/contexts/DragContext";
@@ -41,9 +40,6 @@ export const DragOverlay: React.FC = () => {
     const renderContent = () => {
         if (draggedItem.component === "Key" && draggedItem.props) {
             return <Key {...draggedItem.props as any} disableTooltip={true} />;
-        }
-        if (draggedItem.component === "EditorKey" && draggedItem.props) {
-            return <EditorKey {...draggedItem.props as any} />;
         }
         if (draggedItem.component === "Layer" && draggedItem.layerData) {
             // Layer drag visualization

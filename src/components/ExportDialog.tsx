@@ -11,6 +11,7 @@ import {
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { useKeyboard } from "@/contexts/KeyboardContext";
+import { useOptionalLayoutSettings } from "@/contexts/LayoutSettingsContext";
 import { cn } from "@/lib/utils";
 import { fileService } from "@/services/file.service";
 import { printService } from "@/services/print.service";
@@ -34,6 +35,8 @@ interface ExportDialogProps {
  */
 export default function ExportDialog({ open, onOpenChange }: ExportDialogProps) {
     const { keyboard } = useKeyboard();
+    // Printed keys are named in the chosen key legends layout, as on screen.
+    const layoutId = useOptionalLayoutSettings()?.internationalLayout ?? "us";
     const [format, setFormat] = useState<ExportFormat>("svil");
     const [includeMacros, setIncludeMacros] = useState(true);
     const [error, setError] = useState<string | null>(null);
@@ -54,7 +57,7 @@ export default function ExportDialog({ open, onOpenChange }: ExportDialogProps) 
                     return;
                 }
                 // PrintableKeymapWrapper listens for this and opens the print view.
-                window.dispatchEvent(new CustomEvent("keybard-print", { detail: { keyboard, layers: printableLayers } }));
+                window.dispatchEvent(new CustomEvent("keybard-print", { detail: { keyboard, layers: printableLayers, layoutId } }));
             } else if (format === "svil") {
                 await fileService.downloadSvil(keyboard, includeMacros);
             } else {

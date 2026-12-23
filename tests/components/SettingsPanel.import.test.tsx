@@ -9,7 +9,7 @@ vi.mock('@/contexts/KeyboardContext', () => ({ useKeyboard: () => ({ keyboard: m
 vi.mock('@/services/board-read', () => ({ readBoard: mocks.readBoard }));
 vi.mock('@/contexts/ChangesContext', () => ({ useChanges: () => ({ queue: mocks.queue, todo: mocks.pending, isInstant: mocks.instant, isSaving: false, commit: mocks.commit }) }));
 vi.mock('@/contexts/SettingsContext', () => ({ useSettings: () => ({ getSetting: vi.fn(), updateSetting: vi.fn(), getSettingDefinition: () => undefined }) }));
-vi.mock('@/contexts/LayoutSettingsContext', () => ({ useLayoutSettings: () => ({ layoutMode: 'sidebar' }) }));
+vi.mock('@/contexts/LayoutSettingsContext', () => ({ useLayoutSettings: () => ({ layoutMode: 'sidebar' }), useOptionalLayoutSettings: () => undefined }));
 vi.mock('@/contexts/PanelsContext', () => ({ usePanels: () => ({ setActivePanel: vi.fn() }) }));
 vi.mock('@/App', () => ({ useNavigation: () => ({ navigateTo: vi.fn() }) }));
 vi.mock('@/services/file.service', () => ({ fileService: { uploadFile: mocks.load, downloadSvil: vi.fn() } }));

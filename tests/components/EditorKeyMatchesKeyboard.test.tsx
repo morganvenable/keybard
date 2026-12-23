@@ -6,6 +6,8 @@ import EditorKey from '@/layout/SecondarySidebar/components/BindingEditor/Editor
 import { keyView } from '@/utils/key-view';
 import { keyService } from '@/services/key.service';
 import { typicalSvalboardInfo } from '../fixtures/keyboard-info.fixture';
+import { SVIL_FLAG5_LEADER_FALLBACK } from '@/constants/leader-fallback';
+import { LeaderOptions } from '@/types/keyboard.types';
 
 // An editor slot (combo, tap dance, override, leader, macro, alt-repeat) must draw a
 // key exactly as the keyboard view draws the same keycode: same legend, same icons.
@@ -82,4 +84,34 @@ describe('an editor slot draws a key the way the keyboard view does', () => {
             expect(editorSlotLegend(kc)).toEqual(keyboardViewLegend(kc));
         }
     });
+
+    it('German Ctrl+Z and GUI-tap Z show the layout letter, as the plain Z key does', () => {
+        layout.internationalLayout = 'german';
+        const plain = keyboardViewLegend('KC_Z').text.toLowerCase();
+        expect(plain).toBe('y');
+        for (const kc of ['LCTL(KC_Z)', 'LGUI_T(KC_Z)']) {
+            const drawn = keyboardViewLegend(kc).text.toLowerCase();
+            expect(drawn).toContain('y');
+            expect(drawn).not.toMatch(/\bz\b/);
+            expect(editorSlotLegend(kc)).toEqual(keyboardViewLegend(kc));
+        }
+    });
+
+    it('draws the Leader fallback character in the chosen layout (German ";" key is "ö")', () => {
+        const kb = { ...typicalSvalboardInfo, feature_flags5: SVIL_FLAG5_LEADER_FALLBACK, leaders: [{ ldrid: 0, sequence: [], output: 'KC_SCLN', options: LeaderOptions.ENABLED }] } as any;
+        const draw = () => {
+            const view = keyView(kb, 'QK_LEADER', layout.internationalLayout);
+            const { container } = render(
+                <DragProvider>
+                    <Key isRelative x={0} y={0} w={1} h={1} row={-1} col={-1} keycode={view.keycode} label={view.label} keyContents={view.keyContents} variant="default" />
+                </DragProvider>,
+            );
+            return legendOf(container).text;
+        };
+        layout.internationalLayout = 'us';
+        expect(draw()).toContain(';');
+        layout.internationalLayout = 'german';
+        expect(draw().toLowerCase()).toContain('ö');
+    });
 });
+
