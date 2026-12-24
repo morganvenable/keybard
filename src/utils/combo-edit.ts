@@ -81,10 +81,11 @@ export function comboForBoard(combo: ComboEntry): ComboEntry {
  * (comboForBoard: keys moved to the front, an incomplete combo off). Not
  * written: as it stands, for a combo read from the board, so a gap an older
  * Keybard left between its keys, or an incomplete combo it runs on, shows as
- * a difference and gets written.
+ * a difference and gets written. A blank slot does nothing on or off, so it
+ * is always compared as written (layouts ship blank combos marked on).
  */
 export function comboBoardShape(combo: ComboEntry, code: (k: unknown) => number, written = true): [number[], number, number] {
-    const c = written ? comboForBoard({ ...combo, keys: combo.keys ?? [] }) : combo;
+    const c = written || isBlankCombo(combo) ? comboForBoard({ ...combo, keys: combo.keys ?? [] }) : combo;
     return [[0, 1, 2, 3].map((i) => code(c.keys?.[i] ?? 0)), code(c.output), (c.options ?? 0) >>> 0];
 }
 

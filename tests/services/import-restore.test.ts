@@ -214,6 +214,13 @@ describe('combos from a file or a draft reach the board as it runs them', () => 
         expect(comboWrites((await sync(review.keyboard, structuredClone(board), svc)).keys)).toEqual([]);
     });
 
+    it('leaves blank combo slots alone, on or off (layouts ship them on)', async () => {
+        const blankOn = () => ({ ...BLANK(), options: ON });
+        const board = withCombos(configured(), [blankOn(), BLANK()]);
+        const file = withCombos(configured(), [BLANK(), blankOn()]);
+        expect(comboWrites((await sync(prepareImport(file, board).keyboard, board)).keys)).toEqual([]);
+    });
+
     it('repairs a gap an older Keybard left between a combo\'s keys on the board', async () => {
         // The firmware stops at the first blank key: [A, -, B] runs as A alone.
         const board = withCombos(configured(), [BLANK(), { cmbid: 1, keys: ['KC_A', 'KC_NO', 'KC_B', 'KC_NO'], output: 'KC_C', options: ON }]);
