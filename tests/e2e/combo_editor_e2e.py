@@ -293,10 +293,6 @@ def flow_new_combo_is_on(browser, url):
     page.get_by_role("group", name="Combo enabled").locator("visible=true").first.get_by_role(
         "button", name="OFF", exact=True).click()
     assert not combo_on(page)
-    editor_slot(page, "Trigger key 3").locator("div").first.click()
-    click_layout_key(page, "R")
-    expect(editor_slot(page, "Trigger key 3")).to_contain_text("R", use_inner_text=True)
-    assert not combo_on(page), "changing an existing combo's keys does not turn it back on"
     # Clear a key with its trash button: the combo is half-made and says what it needs.
     slot1 = editor_slot(page, "Trigger key 1")
     slot1.hover()
@@ -310,6 +306,10 @@ def flow_new_combo_is_on(browser, url):
     expect(slot1).to_contain_text("T", use_inner_text=True)
     expect(note).to_have_count(0)
     assert not combo_on(page), "a combo switched off stays off when a cleared key is picked again"
+    editor_slot(page, "Trigger key 3").locator("div").first.click()
+    click_layout_key(page, "R")
+    expect(editor_slot(page, "Trigger key 3")).to_contain_text("R", use_inner_text=True)
+    assert not combo_on(page), "changing an existing combo's keys does not turn it back on"
     assert not errors, errors
     context.close()
 
