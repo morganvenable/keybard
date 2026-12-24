@@ -64,17 +64,33 @@ describe('new leaders, alt-repeat keys and combos start on', () => {
         act(() => { r.current.bind.assignKeycode('KC_E'); });
         expect(r.current.kb.keyboard!.alt_repeat_keys![1].options).toBe(0);
     });
-    it('a key picked into a blank combo leaves it off until it has two keys and an output', () => {
+    it('a key picked into a blank combo starts it on (the board gets it once it has two keys and an output)', () => {
         const r = setup();
         act(() => { r.current.bind.selectComboKey(0, 0); });
         act(() => { r.current.bind.assignKeycode('KC_BTN1'); });
-        expect(r.current.kb.keyboard!.combos![0].options & ComboOptions.ENABLED).toBe(0);
+        expect(r.current.kb.keyboard!.combos![0].options & ComboOptions.ENABLED).toBe(ComboOptions.ENABLED);
         act(() => { r.current.bind.selectComboKey(0, 1); });
         act(() => { r.current.bind.assignKeycode('KC_BTN3'); });
-        expect(r.current.kb.keyboard!.combos![0].options & ComboOptions.ENABLED).toBe(0);
+        expect(r.current.kb.keyboard!.combos![0].options & ComboOptions.ENABLED).toBe(ComboOptions.ENABLED);
         act(() => { r.current.bind.selectComboKey(0, 4); });
         act(() => { r.current.bind.assignKeycode('KC_PSCR'); });
         expect(r.current.kb.keyboard!.combos![0].options & ComboOptions.ENABLED).toBe(ComboOptions.ENABLED);
+    });
+    it('a complete combo turned off stays off when a key is trashed and another picked', async () => {
+        const { keyboardService } = await import('../../src/services/keyboard.service');
+        const update = vi.mocked(keyboardService.updateCombo);
+        update.mockClear();
+        const r = setup();
+        act(() => { r.current.kb.setKeyboard({ ...r.current.kb.keyboard!, combos: [{ cmbid: 0, keys: ['KC_J', 'KC_K', 'KC_NO', 'KC_NO'], output: 'KC_ESC', options: 0 }] }); });
+        act(() => { r.current.bind.selectComboKey(0, 1); });
+        act(() => { r.current.bind.assignKeycode('KC_NO'); });
+        act(() => { r.current.bind.selectComboKey(0, 1); });
+        act(() => { r.current.bind.assignKeycode('KC_L'); });
+        expect(r.current.kb.keyboard!.combos![0].keys.slice(0, 2)).toEqual(['KC_J', 'KC_L']);
+        expect(r.current.kb.keyboard!.combos![0].options & ComboOptions.ENABLED).toBe(0);
+        await act(async () => { await new Promise((res) => setTimeout(res, 50)); });
+        expect(update).toHaveBeenCalled();
+        for (const [kb] of update.mock.calls) expect(kb.combos![0].options & ComboOptions.ENABLED).toBe(0);
     });
     it('the board never gets a half-made combo turned on', async () => {
         const { keyboardService } = await import('../../src/services/keyboard.service');
