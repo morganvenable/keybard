@@ -196,7 +196,7 @@ const ComboEditor: FC<ComboEditorProps> = ({ strip = false, bar = false, barEnd 
     // A combo runs only with two keys and an output; until then the board holds it off.
     // A new one turns on once it is complete. (One loaded already on with fewer keys
     // stays as it was until it is edited.)
-    const turnsOn = (currCombo.options & ComboOptions.ENABLED) === 0 && (isBlankCombo(currCombo) || isNewCombo(itemToEdit!));
+    const turnsOn = (currCombo.options & ComboOptions.ENABLED) === 0 && (isBlankCombo(currCombo) || isNewCombo(itemToEdit!, currCombo));
     const incompleteNote = isComboComplete(currCombo) ? null : (
         <p role="status" data-combo-incomplete="" className="text-xs font-medium text-kb-ink">
             {turnsOn ? "Turns on with two keys and an output." : "Needs two keys and an output."}

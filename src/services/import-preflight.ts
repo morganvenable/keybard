@@ -188,11 +188,11 @@ export function prepareImport(fromFile: KeyboardInfo, current?: KeyboardInfo): I
     // the board has it, so the import neither writes nor shows anything else.
     if (bounded.combos && next.combos) {
         const code = (k: unknown) => typeof k === 'string' ? keyService.parse(k) : Number(k ?? 0);
-        const shape = (c: Parameters<typeof comboForBoard>[0]) => JSON.stringify(comboBoardShape(c, code));
+        const shape = (c: Parameters<typeof comboForBoard>[0], written: boolean) => JSON.stringify(comboBoardShape(c, code, written));
         next.combos = next.combos.map((entry, i) => {
             if (!entry || i >= bounded.combos!.length) return entry;
             const onBoard = current.combos?.[i];
-            return onBoard && shape(entry) === shape(onBoard) ? onBoard : comboForBoard(entry);
+            return onBoard && shape(entry, true) === shape(onBoard, false) ? onBoard : comboForBoard(entry);
         });
     }
     // The Leader fallback (an enabled entry with no sequence): one per board, and

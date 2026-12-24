@@ -45,12 +45,12 @@ describe('combos edited in Keybard', () => {
         // Mouse 1 into the first slot of a blank combo: it must not go live.
         let c = edit(blank(), (x) => { x.keys[0] = 'KC_BTN1'; });
         expect(on(c)).toBe(false);
-        expect(isNewCombo(0)).toBe(true);
+        expect(isNewCombo(0, c)).toBe(true);
         c = edit(c, (x) => { x.keys[1] = 'KC_BTN3'; });
         expect(on(c)).toBe(false);
         c = edit(c, (x) => { x.output = 'KC_PSCR'; });
         expect(on(c)).toBe(true);
-        expect(isNewCombo(0)).toBe(false); // complete: no longer new
+        expect(isNewCombo(0, c)).toBe(false); // complete: no longer new
     });
 
     it('turns a new combo on when the output comes first, keeping its combo term', () => {
@@ -97,12 +97,44 @@ describe('combos edited in Keybard', () => {
     });
 
     it('keeps the new-combo record per slot, and forgets it on a new session', () => {
-        edit(blank(), (x) => { x.keys[0] = 'KC_A'; }, 3);
+        const three = edit(blank(), (x) => { x.keys[0] = 'KC_A'; }, 3);
         const other = edit(combo(['KC_A', 'KC_NO', 'KC_NO', 'KC_NO'], 'KC_C', 0), (x) => { x.keys[1] = 'KC_B'; }, 4);
         expect(on(other)).toBe(false); // slot 4 did not start blank in this session
-        expect(isNewCombo(3)).toBe(true);
+        expect(isNewCombo(3, three)).toBe(true);
         forgetNewCombos();
-        expect(isNewCombo(3)).toBe(false);
+        expect(isNewCombo(3, three)).toBe(false);
+    });
+
+    it('keeps a new combo new through a drag swap mid-build, and turns it on when complete', () => {
+        let c = edit(blank(), (x) => { x.keys[0] = 'KC_A'; }, 2);
+        c = edit(c, (x) => { [x.keys[0], x.keys[2]] = [x.keys[2], x.keys[0]]; }, 2); // drag slot 0 onto slot 2
+        expect(isNewCombo(2, c)).toBe(true);
+        c = edit(c, (x) => { [x.keys[2], x.output] = [x.output, x.keys[2]]; }, 2); // swap a key with the output
+        c = edit(c, (x) => { x.keys[1] = 'KC_B'; }, 2);
+        c = edit(c, (x) => { x.keys[3] = 'KC_C'; }, 2);
+        expect(on(c)).toBe(true);
+    });
+
+    // Slot 3 holds a complete combo that is off. Trashed down to blank and a key
+    // picked, it is new; then something other than an edit puts the old combo
+    // back. It is no longer new: a later swap keeps it off.
+    it.each([
+        ['undo (each step restores the entry as it was)', (entries: ComboEntry[]) => structuredClone(entries[0])],
+        ['Discard (back to the board as loaded)', () => combo(COMPLETE, 'KC_X', 0)],
+        ['an import of a file with the same combo', () => ({ cmbid: 3, keys: ['KC_J', 'KC_K', 'KC_NO', 'KC_NO'], output: 'KC_X', options: 0 })],
+    ] as const)('forgets a new combo when %s replaces it', (_name, replace) => {
+        const entries: ComboEntry[] = [combo(COMPLETE, 'KC_X', 0)];
+        let c = entries[0];
+        for (const change of [(x: ComboEntry) => { x.keys[0] = 'KC_NO'; }, (x: ComboEntry) => { x.keys[1] = 'KC_NO'; }, (x: ComboEntry) => { x.output = 'KC_NO'; }, (x: ComboEntry) => { x.keys[0] = 'KC_A'; }]) {
+            c = edit(c, change, 3);
+            entries.push(c);
+        }
+        expect(isNewCombo(3, c)).toBe(true);
+        c = replace(entries);
+        expect(isNewCombo(3, c)).toBe(false);
+        c = edit(c, (x) => { x.keys[1] = 'KC_NO'; }, 3);
+        c = edit(c, (x) => { x.keys[1] = 'KC_L'; }, 3);
+        expect(on(c)).toBe(false);
     });
 
     it('leaves a complete combo that stays complete as it was, off or on', () => {
@@ -120,6 +152,13 @@ describe('combos edited in Keybard', () => {
         expect(offIfIncomplete(half).options).toBe(30);
         const whole = combo(COMPLETE, 'KC_B', ON);
         expect(offIfIncomplete(whole)).toBe(whole);
+    });
+
+    it('compares a combo read from the board as it stands: a gap between keys is a difference', () => {
+        const code = (k: unknown) => (k === 'KC_NO' ? 0 : String(k).length + String(k).charCodeAt(3));
+        const gapped = combo(['KC_A', 'KC_NO', 'KC_B', 'KC_NO'], 'KC_C', ON);
+        expect(comboBoardShape(gapped, code, false)).not.toEqual(comboBoardShape(combo(['KC_A', 'KC_B', 'KC_NO', 'KC_NO'], 'KC_C', ON), code));
+        expect(comboBoardShape(combo(['KC_A', 'KC_NO', 'KC_NO', 'KC_NO'], 'KC_C', ON), code, false)[2]).toBe(ON);
     });
 
     it('compares combos as the board will hold them', () => {

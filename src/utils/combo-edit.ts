@@ -22,14 +22,18 @@ export const isComboComplete = (combo: ComboEntry | undefined): boolean =>
     !!combo && setKeys(combo).length >= 2 && !isEmptyKey(combo.output);
 
 /**
- * Combo slots that were blank when this session started editing them: new
- * combos being built, maybe over several edits. Kept in memory only (never in
- * options, never in a file); a reload or reconnect forgets it.
+ * New combos being built, maybe over several edits: for each slot, the entry
+ * Keybard itself last settled while the combo was new. A slot is new only
+ * while it still holds exactly that entry, so anything else that replaces it
+ * (undo, Discard, an import or restore, Clear, a reload) ends it by itself.
+ * Kept in memory only (never in options, never in a file).
  */
-const newCombos = new Set<number>();
+const newCombos = new Map<number, string>();
+const entryKey = (c: ComboEntry | undefined) => (c ? JSON.stringify([c.keys ?? [], c.output ?? null, c.options ?? 0]) : "");
 
-/** Whether combo `index` is a new combo that turns on once it is complete. */
-export const isNewCombo = (index: number): boolean => newCombos.has(index);
+/** Whether combo `index`, holding `combo`, is a new combo that turns on once it is complete. */
+export const isNewCombo = (index: number, combo: ComboEntry | undefined): boolean =>
+    !!combo && newCombos.get(index) === entryKey(combo);
 
 /** Forget which combos are new (a board was loaded, or a test starts). */
 export function forgetNewCombos(): void {
@@ -49,11 +53,12 @@ export function offIfIncomplete(combo: ComboEntry): ComboEntry {
  * and stays off until it is switched on. Mutates and returns `after`.
  */
 export function settleCombo(before: ComboEntry | undefined, after: ComboEntry, index: number): ComboEntry {
-    if (isBlankCombo(after)) newCombos.delete(index);
-    else if (isBlankCombo(before)) newCombos.add(index);
+    const building = !isBlankCombo(after) && (isBlankCombo(before) || isNewCombo(index, before));
     const options = after.options ?? 0;
     if (!isComboComplete(after)) after.options = options & ~ComboOptions.ENABLED;
-    else if (newCombos.delete(index)) after.options = options | ComboOptions.ENABLED;
+    else if (building) after.options = options | ComboOptions.ENABLED;
+    if (building && !isComboComplete(after)) newCombos.set(index, entryKey(after));
+    else newCombos.delete(index);
     return after;
 }
 
@@ -71,12 +76,16 @@ export function comboForBoard(combo: ComboEntry): ComboEntry {
 }
 
 /**
- * A combo as the board would hold it once written (comboForBoard), for
- * comparing: `code` reads a key name or number as its keycode.
+ * A combo for comparing, `code` reading a key name or number as its keycode.
+ * Written (the default): as the board will hold it once written
+ * (comboForBoard: keys moved to the front, an incomplete combo off). Not
+ * written: as it stands, for a combo read from the board, so a gap an older
+ * Keybard left between its keys, or an incomplete combo it runs on, shows as
+ * a difference and gets written.
  */
-export function comboBoardShape(combo: ComboEntry, code: (k: unknown) => number): [number[], number, number] {
-    const c = comboForBoard({ ...combo, keys: combo.keys ?? [] });
-    return [[0, 1, 2, 3].map((i) => code(c.keys[i] ?? 0)), code(c.output), (c.options ?? 0) >>> 0];
+export function comboBoardShape(combo: ComboEntry, code: (k: unknown) => number, written = true): [number[], number, number] {
+    const c = written ? comboForBoard({ ...combo, keys: combo.keys ?? [] }) : combo;
+    return [[0, 1, 2, 3].map((i) => code(c.keys?.[i] ?? 0)), code(c.output), (c.options ?? 0) >>> 0];
 }
 
 /** A copy of `keyboard` whose combo `index` is what the board should get (comboForBoard). */

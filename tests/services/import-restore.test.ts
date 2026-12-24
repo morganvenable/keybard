@@ -192,14 +192,40 @@ describe('combos from a file or a draft reach the board as it runs them', () => 
         expect((await sync(review.keyboard, structuredClone(board), svc)).keys.filter(k => k.startsWith('combo:'))).toEqual([]);
     });
 
-    it('leaves a combo the board already holds as it is, and shows it as the board has it', async () => {
-        // An older board runs a one-key combo on; the file has the same combo.
+    it('leaves a combo the board already holds as written as it is, and shows it as the board has it', async () => {
+        const held = { cmbid: 1, keys: ['KC_A', 'KC_C', 'KC_NO', 'KC_NO'], output: 'KC_B', options: ON | 20 };
+        const board = withCombos(configured(), [BLANK(), structuredClone(held)]);
+        const file = withCombos(configured(), [BLANK(), { ...structuredClone(held), keys: ['KC_A', 'KC_C'] }]);
+        const review = prepareImport(file, board);
+        expect(review.keyboard.combos![1]).toEqual(held);
+        expect(comboWrites((await sync(review.keyboard, board)).keys)).toEqual([]);
+    });
+
+    it('repairs a one-key combo an older board runs on, even when the file has it too', async () => {
         const legacy = { cmbid: 1, keys: ['KC_A', 'KC_NO', 'KC_NO', 'KC_NO'], output: 'KC_B', options: ON };
         const board = withCombos(configured(), [BLANK(), structuredClone(legacy)]);
-        const file = withCombos(configured(), [BLANK(), structuredClone(legacy)]);
+        const review = prepareImport(withCombos(configured(), [BLANK(), structuredClone(legacy)]), board);
+        expect(review.keyboard.combos![1].options & ON).toBe(0);
+        const svc = boardServices(board);
+        const first = await sync(review.keyboard, structuredClone(board), svc);
+        expect(comboWrites(first.keys)).toEqual(['combo:1']);
+        for (const w of first.writes) await w();
+        expect(board.combos![1].options & ON).toBe(0);
+        expect(comboWrites((await sync(review.keyboard, structuredClone(board), svc)).keys)).toEqual([]);
+    });
+
+    it('repairs a gap an older Keybard left between a combo\'s keys on the board', async () => {
+        // The firmware stops at the first blank key: [A, -, B] runs as A alone.
+        const board = withCombos(configured(), [BLANK(), { cmbid: 1, keys: ['KC_A', 'KC_NO', 'KC_B', 'KC_NO'], output: 'KC_C', options: ON }]);
+        const file = withCombos(configured(), [BLANK(), { cmbid: 1, keys: ['KC_A', 'KC_B', 'KC_NO', 'KC_NO'], output: 'KC_C', options: ON }]);
         const review = prepareImport(file, board);
-        expect(review.keyboard.combos![1]).toEqual(legacy);
-        expect(comboWrites((await sync(review.keyboard, board)).keys)).toEqual([]);
+        const svc = boardServices(board);
+        const first = await sync(review.keyboard, structuredClone(board), svc);
+        expect(comboWrites(first.keys)).toEqual(['combo:1']);
+        for (const w of first.writes) await w();
+        expect(svc.keyboardService.updateCombo).toHaveBeenCalledOnce();
+        expect(board.combos![1].keys).toEqual(['KC_A', 'KC_B', 'KC_NO', 'KC_NO']);
+        expect(comboWrites((await sync(review.keyboard, structuredClone(board), svc)).keys)).toEqual([]);
     });
 
     it('exports an incomplete combo off, whatever its bit says', () => {

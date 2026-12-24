@@ -35,10 +35,16 @@ const canonical: Record<string, (entry: any) => unknown> = {
     leaders: l => [(l.sequence ?? []).map(kc).filter((k: number) => k !== 0), kc(l.output), l.options || 0],
 };
 
+/** The board's own entry, where it is read differently from what is written. */
+const asOnBoard: Partial<Record<keyof typeof canonical, (entry: any) => unknown>> = {
+    // As stored: a gap between keys or an incomplete combo left on is a difference to repair.
+    combos: c => comboBoardShape(c, kc, false),
+};
+
 /** Whether a table entry from the file would change the board's entry. */
 export function entryChanged(table: keyof typeof canonical, next: unknown, current: unknown): boolean {
     if (next === undefined || current === undefined) return next !== current;
-    return JSON.stringify(canonical[table](next)) !== JSON.stringify(canonical[table](current));
+    return JSON.stringify(canonical[table](next)) !== JSON.stringify((asOnBoard[table] ?? canonical[table])(current));
 }
 
 export class ImportService {
