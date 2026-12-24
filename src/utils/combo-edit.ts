@@ -22,30 +22,61 @@ export const isComboComplete = (combo: ComboEntry | undefined): boolean =>
     !!combo && setKeys(combo).length >= 2 && !isEmptyKey(combo.output);
 
 /**
- * The on/off of a combo edited in Keybard. A combo's options keep the on/off
- * the user wants, also while the combo is incomplete; the board gets an
- * incomplete combo off (comboForBoard), so it never runs a half-made one. The
- * first key or output put into a blank slot starts a new combo, which is on.
- * Any other edit keeps the on/off: a combo that is off stays off when a key is
- * swapped, and one that is on comes back on once it is complete again.
- * Mutates and returns `after`.
+ * Combo slots that were blank when this session started editing them: new
+ * combos being built, maybe over several edits. Kept in memory only (never in
+ * options, never in a file); a reload or reconnect forgets it.
  */
-export function settleCombo(before: ComboEntry | undefined, after: ComboEntry): ComboEntry {
-    if (isBlankCombo(before) && !isBlankCombo(after)) after.options = (after.options ?? 0) | ComboOptions.ENABLED;
+const newCombos = new Set<number>();
+
+/** Whether combo `index` is a new combo that turns on once it is complete. */
+export const isNewCombo = (index: number): boolean => newCombos.has(index);
+
+/** Forget which combos are new (a board was loaded, or a test starts). */
+export function forgetNewCombos(): void {
+    newCombos.clear();
+}
+
+/** `combo` with its on bit cleared when it is incomplete: the on/off the board runs. */
+export function offIfIncomplete(combo: ComboEntry): ComboEntry {
+    return isComboComplete(combo) ? combo : { ...combo, options: (combo.options ?? 0) & ~ComboOptions.ENABLED };
+}
+
+/**
+ * The on/off of combo `index` after an edit in Keybard. Its options always
+ * equal what the board holds: an incomplete combo is off. A combo built from a
+ * blank slot turns on when it first becomes complete; any other edit keeps the
+ * on/off, so a combo that is off stays off, and one made incomplete goes off
+ * and stays off until it is switched on. Mutates and returns `after`.
+ */
+export function settleCombo(before: ComboEntry | undefined, after: ComboEntry, index: number): ComboEntry {
+    if (isBlankCombo(after)) newCombos.delete(index);
+    else if (isBlankCombo(before)) newCombos.add(index);
+    const options = after.options ?? 0;
+    if (!isComboComplete(after)) after.options = options & ~ComboOptions.ENABLED;
+    else if (newCombos.delete(index)) after.options = options | ComboOptions.ENABLED;
     return after;
 }
 
 /**
- * The entry Keybard writes to the board for a combo edited in Keybard. The
- * firmware reads trigger keys up to the first blank slot, so set keys are
- * moved to the front: [A, -, B] is written [A, B, -]. An incomplete combo is
- * written off, so the board holds it inert while keys are being picked.
+ * The entry Keybard writes to the board for a combo. The firmware reads
+ * trigger keys up to the first blank slot, so set keys are moved to the
+ * front: [A, -, B] is written [A, B, -]. An incomplete combo is written off,
+ * also one from a file or an older board, so the board never runs it.
  */
 export function comboForBoard(combo: ComboEntry): ComboEntry {
     const keys = setKeys(combo);
     const length = Math.max(4, combo.keys?.length ?? 0);
     const options = isComboComplete(combo) ? combo.options ?? 0 : (combo.options ?? 0) & ~ComboOptions.ENABLED;
     return { ...combo, keys: [...keys, ...Array(length - keys.length).fill("KC_NO")], options };
+}
+
+/**
+ * A combo as the board would hold it once written (comboForBoard), for
+ * comparing: `code` reads a key name or number as its keycode.
+ */
+export function comboBoardShape(combo: ComboEntry, code: (k: unknown) => number): [number[], number, number] {
+    const c = comboForBoard({ ...combo, keys: combo.keys ?? [] });
+    return [[0, 1, 2, 3].map((i) => code(c.keys[i] ?? 0)), code(c.output), (c.options ?? 0) >>> 0];
 }
 
 /** A copy of `keyboard` whose combo `index` is what the board should get (comboForBoard). */

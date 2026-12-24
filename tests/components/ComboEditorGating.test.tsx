@@ -5,7 +5,7 @@ import BindingEditorContainer from '@/layout/SecondarySidebar/components/Binding
 import CombosPanel from '@/layout/SecondarySidebar/Panels/CombosPanel';
 import { ComboOptions } from '@/types/keyboard.types';
 
-// A half-made combo is held off on the board and says what it needs; the on/off switch and the
+// A half-made combo stays off and says what it needs; the on/off switch and the
 // clear button work from the keyboard, since a broken Mouse 1 can't click them.
 const state = vi.hoisted(() => ({
     board: {} as any, setKeyboard: vi.fn(), persist: vi.fn(async () => {}), rename: vi.fn(async () => true),
@@ -53,14 +53,20 @@ describe('a half-made combo in the editor', () => {
         ['sidebar', { inline: true, bar: true }],
     ] as const)('says what it needs (%s %o)', (mode, props) => {
         state.layout.layoutMode = mode;
-        // A new combo: its first key turned it on, and the board gets it once it is complete.
-        setBoard(['KC_BTN1', 'KC_NO', 'KC_NO', 'KC_NO'], 'KC_NO', ON);
+        // A blank slot: a new combo, which turns on once it is complete.
+        setBoard(['KC_NO', 'KC_NO', 'KC_NO', 'KC_NO'], 'KC_NO', 0);
         const view = render(<BindingEditorContainer {...props} />);
         expect(screen.getByRole('status')).toHaveTextContent(NOTE);
         // Complete, the line goes away.
         setBoard(['KC_BTN3', 'KC_BTN1', 'KC_NO', 'KC_NO'], 'KC_PSCR', ON);
         view.rerender(<BindingEditorContainer {...props} />);
         expect(screen.queryByText(NOTE)).not.toBeInTheDocument();
+    });
+
+    it('one half-made and off, not new in this session, does not say it turns on', () => {
+        setBoard(['KC_BTN1', 'KC_NO', 'KC_NO', 'KC_NO'], 'KC_PSCR', 0);
+        render(<BindingEditorContainer inline compact />);
+        expect(screen.getByRole('status')).toHaveTextContent('Needs two keys and an output.');
     });
 
     it('can not be turned on', () => {
@@ -71,16 +77,10 @@ describe('a half-made combo in the editor', () => {
         expect(state.persist).not.toHaveBeenCalled();
     });
 
-    it('one switched off says only what it needs: it will not turn on by itself', () => {
-        setBoard(['KC_BTN1', 'KC_NO', 'KC_NO', 'KC_NO'], 'KC_PSCR', 0);
-        render(<BindingEditorContainer inline compact />);
-        expect(screen.getByRole('status')).toHaveTextContent('Needs two keys and an output.');
-    });
-
-    it('one that is on can still be turned off', () => {
+    it('one loaded already on can still be turned off', () => {
         setBoard(['KC_BTN1', 'KC_NO', 'KC_NO', 'KC_NO'], 'KC_PSCR', ON);
         render(<BindingEditorContainer inline compact />);
-        expect(screen.getByRole('status')).toHaveTextContent(NOTE);
+        expect(screen.getByRole('status')).toHaveTextContent('Needs two keys and an output.');
         fireEvent.click(within(screen.getByRole('group', { name: 'Combo enabled' })).getByRole('button', { name: 'OFF' }));
         expect(state.setKeyboard.mock.calls[0][0].combos[0].options & ON).toBe(0);
     });

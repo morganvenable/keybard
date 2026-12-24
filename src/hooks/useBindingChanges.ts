@@ -2,7 +2,7 @@ import { useChanges } from "@/contexts/ChangesContext";
 import { useKeyboard } from "@/contexts/KeyboardContext";
 import { keyboardService } from "@/services/keyboard.service";
 import type { KeyboardInfo } from "@/types/keyboard.types";
-import { withComboForBoard } from "@/utils/combo-edit";
+import { offIfIncomplete, withComboForBoard } from "@/utils/combo-edit";
 
 export type BindingKind = "combo" | "tapdance" | "macro" | "override" | "altrepeat" | "leader";
 const fields = { combo: "combos", tapdance: "tapdances", macro: "macros", override: "key_overrides", altrepeat: "alt_repeat_keys", leader: "leaders" } as const;
@@ -14,6 +14,18 @@ export function useBindingChanges() {
     const persist = (keyboard: KeyboardInfo, kind: BindingKind, index: number): Promise<void> => {
         const field = fields[kind];
         const oldEntry = previous?.[field]?.[index];
+        if (kind === "combo" && keyboard.combos?.[index]) {
+            // Keybard's combo is what the board holds: one left incomplete (keys
+            // cleared, undo, the clear button) is off here and on the board.
+            const entry = keyboard.combos[index];
+            const shown = offIfIncomplete(entry);
+            if (shown !== entry) {
+                const combos = [...keyboard.combos];
+                combos[index] = shown;
+                keyboard = { ...keyboard, combos };
+                setKeyboard(keyboard);
+            }
+        }
         if (oldEntry) {
             const restore = structuredClone(oldEntry);
             registerUndo?.(`${kind} ${index}`, async () => {
@@ -29,7 +41,6 @@ export function useBindingChanges() {
         }
         return queue(`${kind} ${index}`, async () => {
             switch (kind) {
-                // The board gets an incomplete combo off; Keybard keeps the on/off the user wants (settleCombo).
                 case "combo": await keyboardService.updateCombo(withComboForBoard(keyboard, index), index); break;
                 case "tapdance": await keyboardService.updateTapdance(keyboard, index); break;
                 case "macro": await keyboardService.updateMacros(keyboard); break;
