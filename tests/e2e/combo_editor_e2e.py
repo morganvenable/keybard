@@ -11,9 +11,11 @@ Browser tests of the combo editor as a person uses it: the built app, the
      and the Modifiers row each sit on one line; nothing wraps alone.
   4. The review link ?demo=combos&theme=light&edit=combo:0 lands in the editor
      with the combo's name as the title.
-  5. A half-made combo stays off: with unused slots off, as a board reports
-     them, a combo turns on only once it has two keys and an output, and says
-     so meanwhile. A combo turned off stays off when its keys change.
+  5. A new combo turns on: with unused slots off, as a board reports them,
+     the first key turns the combo's switch on, and the line under it says it
+     turns on with two keys and an output (the board gets it off until then).
+     A combo turned off stays off when its keys change, also when a key is
+     cleared with its trash button and another picked.
   6. Rename a combo (nothing else), then change its keys and reload without
      keeping that change: the old keys come back with the new name.
   7. The same rule for leaders and alt-repeat keys: the first key in an unused
@@ -274,15 +276,13 @@ def flow_new_combo_is_on(browser, url):
     note = page.locator("aside.detail-panel [data-combo-incomplete]:visible")
     click_layout_key(page, "Q")
     expect(editor_slot(page, "Trigger key 1")).to_contain_text("Q", use_inner_text=True)
-    assert not combo_on(page), "one key is not a combo: it stays off"
+    # A new combo is on; the board holds it off until it is complete, and the line says so.
+    assert combo_on(page), "the first key of a new combo turns it on"
     expect(note).to_have_text("Turns on with two keys and an output.")
     click_layout_key(page, "W")
     expect(editor_slot(page, "Trigger key 2")).to_contain_text("W", use_inner_text=True)
-    assert not combo_on(page), "two keys and no output: it stays off"
-    # It can't be turned on yet.
-    page.get_by_role("group", name="Combo enabled").locator("visible=true").first.get_by_role(
-        "button", name="ON", exact=True).click()
-    assert not combo_on(page), "a half-made combo can't be turned on"
+    assert combo_on(page), "still a new combo"
+    expect(note).to_have_text("Turns on with two keys and an output.")
     editor_slot(page, "Combo output").locator("div").first.click()
     click_layout_key(page, "E")
     expect(editor_slot(page, "Combo output")).to_contain_text("E", use_inner_text=True)
@@ -297,6 +297,19 @@ def flow_new_combo_is_on(browser, url):
     click_layout_key(page, "R")
     expect(editor_slot(page, "Trigger key 3")).to_contain_text("R", use_inner_text=True)
     assert not combo_on(page), "changing an existing combo's keys does not turn it back on"
+    # Clear a key with its trash button: the combo is half-made and says what it needs.
+    slot1 = editor_slot(page, "Trigger key 1")
+    slot1.hover()
+    slot1.get_by_role("button", name="Clear key").click()
+    expect(slot1).not_to_contain_text("Q", use_inner_text=True)
+    expect(note).to_have_text("Needs two keys and an output.")
+    assert not combo_on(page), "clearing a key of a combo that is off leaves it off"
+    # Pick another key into that slot: complete again, and still off.
+    slot1.locator("div").first.click()
+    click_layout_key(page, "T")
+    expect(slot1).to_contain_text("T", use_inner_text=True)
+    expect(note).to_have_count(0)
+    assert not combo_on(page), "a combo switched off stays off when a cleared key is picked again"
     assert not errors, errors
     context.close()
 
@@ -347,7 +360,7 @@ def flow_mouse_labels_and_keyboard_access(browser, url):
     # A one-key combo loaded from the board is left as it is (on) until it is edited.
     open_combo(page, ONE_KEY_COMBO)
     assert combo_on(page), "loaded data is not changed by opening it"
-    expect(page.locator("aside.detail-panel [data-combo-incomplete]:visible")).to_have_text("Needs two keys and an output.")
+    expect(page.locator("aside.detail-panel [data-combo-incomplete]:visible")).to_have_text("Turns on with two keys and an output.")
     # Turn it off from the keyboard alone: Tab to OFF, Space.
     off = page.get_by_role("group", name="Combo enabled").locator("visible=true").first.get_by_role("button", name="OFF", exact=True)
     page.mouse.click(5, 5)
@@ -518,7 +531,7 @@ def main() -> int:
         ("2. rename and clear a name", flow_rename_and_clear),
         ("3. editor row and Modifiers row on one line (light/dark, Normal/Medium/Small)", flow_one_line),
         ("4. the review link lands in the editor with the name", flow_review_link),
-        ("5. a half-made combo stays off; it turns on when complete; one turned off stays off", flow_new_combo_is_on),
+        ("5. a new combo is on, held off until complete; one turned off stays off, also after trash and pick", flow_new_combo_is_on),
         ("6. a renamed combo keeps its name when a later key change is not kept", flow_rename_then_edit_keys),
         ("7. a new leader and a new alt-repeat key start on", flow_new_leader_and_alt_repeat_are_on),
         ("8. mouse buttons keep their icon; a loaded one-key combo is kept; on/off and clear by keyboard", flow_mouse_labels_and_keyboard_access),

@@ -7,8 +7,8 @@ const isEmptyKey = (kc: unknown) => kc === undefined || kc === null || kc === ""
 export const isBlankCombo = (combo: ComboEntry | undefined): boolean =>
     !combo || ((combo.keys ?? []).every(isEmptyKey) && isEmptyKey(combo.output));
 
-// New leaders and alt-repeat keys start on, and new combos once they are
-// complete: a slot the board has never used reads back zeroed, which is off.
+// New leaders, alt-repeat keys and combos start on: a slot the board has
+// never used reads back zeroed, which is off.
 
 /** The trigger keys that are set, in slot order. */
 const setKeys = (combo: ComboEntry | undefined): string[] => (combo?.keys ?? []).filter((k) => !isEmptyKey(k));
@@ -22,16 +22,16 @@ export const isComboComplete = (combo: ComboEntry | undefined): boolean =>
     !!combo && setKeys(combo).length >= 2 && !isEmptyKey(combo.output);
 
 /**
- * The on/off of a combo edited in Keybard, so the board never runs a half-made
- * one. An incomplete combo is off. A combo that becomes complete in this edit
- * turns on, as a new combo does; one that was already complete keeps its
- * on/off. Combos loaded from the board or a file are only settled when they
- * are edited. Mutates and returns `after`.
+ * The on/off of a combo edited in Keybard. A combo's options keep the on/off
+ * the user wants, also while the combo is incomplete; the board gets an
+ * incomplete combo off (comboForBoard), so it never runs a half-made one. The
+ * first key or output put into a blank slot starts a new combo, which is on.
+ * Any other edit keeps the on/off: a combo that is off stays off when a key is
+ * swapped, and one that is on comes back on once it is complete again.
+ * Mutates and returns `after`.
  */
 export function settleCombo(before: ComboEntry | undefined, after: ComboEntry): ComboEntry {
-    const options = after.options ?? 0;
-    if (!isComboComplete(after)) after.options = options & ~ComboOptions.ENABLED;
-    else if (!isComboComplete(before)) after.options = options | ComboOptions.ENABLED;
+    if (isBlankCombo(before) && !isBlankCombo(after)) after.options = (after.options ?? 0) | ComboOptions.ENABLED;
     return after;
 }
 

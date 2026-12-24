@@ -27,29 +27,79 @@ describe('combos edited in Keybard', () => {
         expect(isComboComplete(combo(['', 'KC_J', 'KC_K'], ''))).toBe(false);
     });
 
-    it('keeps a combo off while it is being made', () => {
+    // One edit as the editor makes it: settle against the entry before, then the
+    // board gets comboForBoard of the result.
+    const edit = (before: ComboEntry, change: (c: ComboEntry) => void): ComboEntry => {
+        const after = { ...before, keys: [...before.keys] };
+        change(after);
+        return settleCombo(before, after);
+    };
+    const onBoard = (c: ComboEntry) => (comboForBoard(c).options & ON) !== 0;
+    const wants = (c: ComboEntry) => (c.options & ON) !== 0;
+    const COMPLETE = ['KC_J', 'KC_K', 'KC_NO', 'KC_NO'];
+
+    it('turns a new combo on, and the board gets it only once it is complete', () => {
         // Mouse 1 into the first slot of a blank combo: it must not go live.
-        expect(settleCombo(blank(), combo(['KC_BTN1', 'KC_NO', 'KC_NO', 'KC_NO'])).options & ON).toBe(0);
-        expect(settleCombo(blank(), combo(['KC_NO', 'KC_NO', 'KC_NO', 'KC_NO'], 'KC_ESC')).options & ON).toBe(0);
-        expect(settleCombo(blank(), combo(['KC_BTN1', 'KC_BTN3', 'KC_NO', 'KC_NO'], 'KC_NO', ON)).options & ON).toBe(0);
+        let c = edit(blank(), (x) => { x.keys[0] = 'KC_BTN1'; });
+        expect([wants(c), onBoard(c)]).toEqual([true, false]);
+        c = edit(c, (x) => { x.keys[1] = 'KC_BTN3'; });
+        expect([wants(c), onBoard(c)]).toEqual([true, false]);
+        c = edit(c, (x) => { x.output = 'KC_PSCR'; });
+        expect([wants(c), onBoard(c)]).toEqual([true, true]);
+        // The output first works the same way.
+        c = edit(blank(), (x) => { x.output = 'KC_ESC'; });
+        expect([wants(c), onBoard(c)]).toEqual([true, false]);
     });
 
-    it('turns a combo on when it becomes complete, keeping its combo term', () => {
-        const before = combo(['KC_BTN3', 'KC_BTN1', 'KC_NO', 'KC_NO'], 'KC_NO', 80);
-        const after = combo(['KC_BTN3', 'KC_BTN1', 'KC_NO', 'KC_NO'], 'KC_PSCR', 80);
-        expect(settleCombo(before, after).options).toBe(ON | 80);
+    it('keeps a new combo the user switched off, off once it is complete', () => {
+        let c = edit(blank(), (x) => { x.keys[0] = 'KC_J'; });
+        c = { ...c, options: c.options & ~ON };
+        c = edit(c, (x) => { x.keys[1] = 'KC_K'; });
+        c = edit(c, (x) => { x.output = 'KC_ESC'; });
+        expect([wants(c), onBoard(c)]).toEqual([false, false]);
+    });
+
+    it('keeps a complete combo that is off, off: trash a key, then pick another', () => {
+        const off = combo(COMPLETE, 'KC_ESC', 80);
+        let c = edit(off, (x) => { x.keys[1] = 'KC_NO'; });
+        expect([wants(c), onBoard(c)]).toEqual([false, false]);
+        c = edit(c, (x) => { x.keys[1] = 'KC_L'; });
+        expect(c.options).toBe(80);
+        expect(onBoard(c)).toBe(false);
+    });
+
+    it('keeps a complete combo that is off, off: clear the output, then pick another', () => {
+        let c = edit(combo(COMPLETE, 'KC_ESC', 0), (x) => { x.output = 'KC_NO'; });
+        c = edit(c, (x) => { x.output = 'KC_TAB'; });
+        expect([wants(c), onBoard(c)]).toEqual([false, false]);
+    });
+
+    it('keeps a complete combo that is off, off: drag a key out, then another in', () => {
+        // Dragging a key off the slot clears it; dropping one in sets it.
+        let c = edit(combo(COMPLETE, 'KC_ESC', 0), (x) => { x.keys[0] = 'KC_NO'; });
+        c = edit(c, (x) => { x.keys[3] = 'KC_M'; });
+        expect([wants(c), onBoard(c)]).toEqual([false, false]);
+        // Swapping a key with the output keeps it off too.
+        c = edit(c, (x) => { [x.keys[1], x.output] = [x.output, x.keys[1]]; });
+        expect([wants(c), onBoard(c)]).toEqual([false, false]);
+    });
+
+    it('writes a complete combo that is on off while a key is missing, and on again once it is back', () => {
+        let c = edit(combo(COMPLETE, 'KC_ESC', ON | 50), (x) => { x.keys[0] = 'KC_NO'; });
+        expect([wants(c), onBoard(c)]).toEqual([true, false]);
+        expect(comboForBoard(c).options).toBe(50);
+        c = edit(c, (x) => { x.output = 'KC_NO'; });
+        expect(onBoard(c)).toBe(false);
+        c = edit(c, (x) => { x.keys[0] = 'KC_H'; });
+        expect(onBoard(c)).toBe(false); // still no output
+        c = edit(c, (x) => { x.output = 'KC_ENT'; });
+        expect([wants(c), onBoard(c), c.options]).toEqual([true, true, ON | 50]);
     });
 
     it('leaves a complete combo that stays complete as it was, off or on', () => {
         const before = combo(['KC_J', 'KC_K', 'KC_NO', 'KC_NO'], 'KC_ESC', 0);
         expect(settleCombo(before, combo(['KC_J', 'KC_L', 'KC_NO', 'KC_NO'], 'KC_ESC', 0)).options).toBe(0);
         expect(settleCombo(before, combo(['KC_J', 'KC_L', 'KC_NO', 'KC_NO'], 'KC_ESC', ON)).options).toBe(ON);
-    });
-
-    it('turns a complete combo off when a key or the output is removed', () => {
-        const before = combo(['KC_J', 'KC_K', 'KC_NO', 'KC_NO'], 'KC_ESC', ON | 50);
-        expect(settleCombo(before, combo(['KC_J', 'KC_NO', 'KC_NO', 'KC_NO'], 'KC_ESC', ON | 50)).options).toBe(50);
-        expect(settleCombo(before, combo(['KC_J', 'KC_K', 'KC_NO', 'KC_NO'], 'KC_NO', ON | 50)).options).toBe(50);
     });
 
     it('does nothing when the slot stays blank (clearing an empty slot)', () => {
