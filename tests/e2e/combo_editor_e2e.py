@@ -334,8 +334,23 @@ def with_mouse_combos(route):
     route.fulfill(response=response, body=json.dumps(data))
 
 
+# The mouse icon (components/icons/Mouse.tsx), drawn on a key tile.
+MOUSE_ICON = "svg[viewBox='0 0 11 18']"
+
+
+def tile(scope):
+    """The key tile itself ([data-keycap]), not the slot's clear button or the row's other icons."""
+    keycap = scope.locator("[data-keycap]")
+    expect(keycap).to_have_count(1)
+    return keycap
+
+
+def tile_has_mouse_icon(keycap) -> bool:
+    return keycap.locator(MOUSE_ICON).count() > 0
+
+
 def slot_has_icon(page: Page, name: str) -> bool:
-    return editor_slot(page, name).locator("svg").count() > 0
+    return tile_has_mouse_icon(tile(editor_slot(page, name)))
 
 
 def flow_mouse_labels_and_keyboard_access(browser, url):
@@ -350,12 +365,17 @@ def flow_mouse_labels_and_keyboard_access(browser, url):
     # The list row draws Mouse 3 and Mouse 1 with their mouse icon.
     row = page.locator(f"[data-binding-row='{MOUSE_COMBO}']").first
     expect(row).to_be_visible()
-    assert row.locator("svg").count() >= 2, "the list row's mouse buttons lost their icon"
+    tiles = row.locator("[data-keycap]")
+    expect(tiles).to_have_count(3)  # Mouse 3, Mouse 1, Print Screen
+    assert tile_has_mouse_icon(tiles.nth(0)) and tile_has_mouse_icon(tiles.nth(1)), \
+        "the list row's mouse buttons lost their icon"
+    assert tiles.nth(2).locator("svg").count() == 0, "Print Screen has no icon in the list row"
     open_combo(page, MOUSE_COMBO)
     expect(editor_slot(page, "Trigger key 1")).to_contain_text("3", use_inner_text=True)
     expect(editor_slot(page, "Trigger key 2")).to_contain_text("1", use_inner_text=True)
     assert slot_has_icon(page, "Trigger key 1") and slot_has_icon(page, "Trigger key 2"), \
         "Mouse 3 / Mouse 1 slots must show the mouse icon, not a bare number"
+    assert tile(editor_slot(page, "Combo output")).locator("svg").count() == 0, "Print Screen has no icon"
     go_back(page)
     # A one-key combo loaded from the board is left as it is (on) until it is edited.
     open_combo(page, ONE_KEY_COMBO)
