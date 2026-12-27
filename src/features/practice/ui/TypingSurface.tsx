@@ -7,6 +7,7 @@ import type { KeymapResolution } from "../keymap/resolver";
 import type { LessonRun } from "../state/lessonRun";
 import { Attr, type Char } from "../vendor/keybr/textinput/index.ts";
 import { InputHandler, type IInputEvent, type IKeyboardEvent } from "../vendor/keybr/textinput-events/index.ts";
+import { typedMarkLabel } from "./typedMark";
 
 // N-5 Typing surface (docs/practice/spec.md §5.2 "Text card", §5.11, §5.12): a visually hidden, focused
 // textarea takes the keystrokes through keybr's input handler; the card shows the lesson text three lines
@@ -40,6 +41,8 @@ interface TypingSurfaceProps {
 const MISSED = "text-kb-red underline decoration-wavy decoration-2 decoration-kb-red underline-offset-[6px]";
 /** The current character after a miss (stop on error): the missed style on a light red tint. */
 const MISSED_CURRENT = "bg-kb-red/15 rounded-sm";
+/** What was typed instead (stop on error): a small red tag over the line above, or under the first line. */
+const TYPED_MARK = "pointer-events-none absolute left-1/2 z-10 -translate-x-1/2 whitespace-pre min-w-[1.25em] rounded px-1 py-[3px] text-center font-semibold no-underline bg-kb-red text-white shadow-sm";
 
 interface Glyph {
     char: Char;
@@ -76,6 +79,8 @@ export const TypingSurface = forwardRef<TypingSurfaceHandle, TypingSurfaceProps>
     const callbacks = useRef(props);
     callbacks.current = props;
     const [offset, setOffset] = useState(0);
+    /** The caret is on the first line of the text, where a tag above it would be clipped. */
+    const [firstLine, setFirstLine] = useState(true);
     const lineHeight = compact ? 32 : 40;
 
     useImperativeHandle(ref, () => ({
@@ -123,16 +128,31 @@ export const TypingSurface = forwardRef<TypingSurfaceHandle, TypingSurfaceProps>
     const chars = run.textInput.chars;
     const words = useMemo(() => tokens(chars), [chars, version]);
     const typo = run.typoPending;
+    const typedMiss = run.typedMiss;
+    const typedMark = typo && typedMiss ? typedMarkLabel(typedMiss) : null;
     const pos = run.textInput.pos;
     const length = run.textInput.length;
 
     // Keep the caret's line on line 2 once line 1 is done (keybr's scrolling).
     useLayoutEffect(() => {
         const cursor = innerRef.current?.querySelector<HTMLElement>("[data-cursor]");
-        if (!cursor) { setOffset(0); return; }
+        if (!cursor) { setOffset(0); setFirstLine(true); return; }
         const line = Math.floor(cursor.offsetTop / lineHeight);
         setOffset(Math.max(0, line - 1) * lineHeight);
+        setFirstLine(line === 0);
     }, [version, run, lineHeight, words]);
+
+    // The tag is centered on its character; near the card's edges it slides inward so it isn't clipped.
+    useLayoutEffect(() => {
+        const mark = innerRef.current?.querySelector<HTMLElement>("[data-typed-mark]");
+        const clip = innerRef.current?.parentElement;
+        if (!mark || !clip) return;
+        mark.style.marginLeft = "";
+        const box = clip.getBoundingClientRect();
+        const rect = mark.getBoundingClientRect();
+        const shift = rect.left < box.left ? box.left - rect.left : rect.right > box.right ? box.right - rect.right : 0;
+        if (shift) mark.style.marginLeft = `${shift}px`;
+    }, [typedMark, version, offset, firstLine]);
 
     const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
         if (event.key === "Escape") {
@@ -182,6 +202,15 @@ export const TypingSurface = forwardRef<TypingSurfaceHandle, TypingSurfaceProps>
             >
                 {cursor && <span aria-hidden="true" data-caret className="absolute left-0 top-1/2 -translate-y-1/2 h-8 w-0.5 bg-kb-ink motion-safe:transition-transform duration-75" />}
                 {text}
+                {cursor && typedMark != null && (
+                    <span
+                        aria-hidden="true"
+                        data-typed-mark
+                        className={cn(TYPED_MARK, compact ? "text-[13px]" : "text-[15px]", "leading-none", firstLine ? "top-full" : "bottom-full")}
+                    >
+                        {typedMark}
+                    </span>
+                )}
             </span>
         );
     };
@@ -210,6 +239,7 @@ export const TypingSurface = forwardRef<TypingSurfaceHandle, TypingSurfaceProps>
                 className="absolute left-0 top-0 h-px w-px opacity-0 resize-none overflow-hidden pointer-events-none"
             />
             <span id="practice-current-word" className="sr-only">{currentWord}</span>
+            <span data-typed-announce className="sr-only" aria-live="polite">{typedMark != null ? `Typed ${typedMark}` : ""}</span>
             <div
                 aria-hidden="true"
                 className={cn("overflow-hidden font-medium tabular-nums transition-[filter,opacity]", compact ? "text-[22px] leading-[32px]" : "text-[28px] leading-[40px]", showPaused && "blur-[3px] opacity-60")}

@@ -447,3 +447,127 @@ describe('Tool buttons (§5.2)', () => {
         expect(c.run).toBe(run);
     });
 });
+
+describe('Typed character on a miss (Stop on error)', () => {
+    const mark = () => document.querySelector('[data-typed-mark]') as HTMLElement | null;
+    const announce = () => document.querySelector('[data-typed-announce]')!.textContent;
+    /** A character that is not the expected one. */
+    const wrongFor = (expected: number, pick: string) => (pick.codePointAt(0) === expected ? 'z' : pick);
+    const backspace = () => act(() => { textarea().dispatchEvent(new InputEvent('input', { inputType: 'deleteContentBackward', bubbles: true })); });
+
+    it.each([
+        ['a letter', 'q', 'q'],
+        ['a digit', '5', '5'],
+        ['punctuation', ';', ';'],
+        ['a shifted character', 'Q', 'Q'],
+        ['a shifted symbol', '?', '?'],
+    ])('shows %s typed instead, on the current character in the error tag', async (_name, pick, shown) => {
+        await startController();
+        renderPage();
+        clickCard();
+        typeNext(1);
+        expect(mark()).toBeNull();
+        const expected = practice.controller!.run!.expected!;
+        const typed = wrongFor(expected, pick);
+        act(() => typeChar(textarea(), typed));
+        const tag = mark();
+        expect(tag).not.toBeNull();
+        expect(tag!.textContent).toBe(typed === pick ? shown : 'z');
+        // On the current character (the caret's glyph), which keeps its expected character.
+        const glyph = tag!.parentElement!;
+        expect(glyph.hasAttribute('data-cursor')).toBe(true);
+        expect(glyph.firstChild?.nextSibling?.textContent).toBe(String.fromCodePoint(expected));
+        expect(tag!.className).toContain('bg-kb-red');
+        expect(tag!.className).toContain('absolute');
+        expect(announce()).toBe(`Typed ${tag!.textContent}`);
+    });
+
+    it('shows Space for a space typed where a letter was wanted (a miss after a typo; a lone stray Space is ignored)', async () => {
+        await startController();
+        renderPage();
+        clickCard();
+        typeNext(1);
+        if (practice.controller!.run!.expected === 0x20) typeNext(1);
+        act(() => typeChar(textarea(), ' '));
+        expect(mark()).toBeNull();
+        act(() => typeChar(textarea(), wrongFor(practice.controller!.run!.expected!, 'q')));
+        act(() => typeChar(textarea(), ' '));
+        expect(mark()?.textContent).toBe('Space');
+    });
+
+    it('shows Enter for Enter', async () => {
+        await startController();
+        renderPage();
+        clickCard();
+        typeNext(1);
+        if (practice.controller!.run!.expected === 0x20) typeNext(1);
+        act(() => typeChar(textarea(), wrongFor(practice.controller!.run!.expected!, 'q')));
+        act(() => { textarea().dispatchEvent(new InputEvent('input', { inputType: 'insertLineBreak', bubbles: true })); });
+        expect(mark()?.textContent).toBe('Enter');
+    });
+
+    it('shows the latest character on repeated misses, and clears on backspace and the right character', async () => {
+        await startController();
+        renderPage();
+        clickCard();
+        typeNext(1);
+        const expected = practice.controller!.run!.expected!;
+        act(() => typeChar(textarea(), wrongFor(expected, 'q')));
+        act(() => typeChar(textarea(), wrongFor(expected, 'j')));
+        expect(mark()?.textContent).toBe(wrongFor(expected, 'j'));
+        backspace();
+        expect(mark()).toBeNull();
+        act(() => typeChar(textarea(), wrongFor(expected, 'q')));
+        expect(mark()).not.toBeNull();
+        const typedBefore = typedCount();
+        typeNext(1);
+        expect(mark()).toBeNull();
+        expect(announce()).toBe('');
+        // The corrected position keeps its missed style.
+        expect(document.querySelectorAll('[data-glyph="missed"]').length).toBe(1);
+        expect(typedCount()).toBe(typedBefore);
+    });
+
+    it('sits under the character on the first line, so it is not clipped', async () => {
+        await startController();
+        renderPage();
+        clickCard();
+        typeNext(1);
+        const expected = practice.controller!.run!.expected!;
+        act(() => typeChar(textarea(), wrongFor(expected, 'q')));
+        expect(mark()!.className).toContain('top-full');
+        expect(mark()!.className).not.toContain('bottom-full');
+    });
+
+    it.each([
+        ['left', 90, 140, '10px'],
+        ['right', 480, 530, '-30px'],
+        ['middle', 200, 250, ''],
+    ])('slides inward at the %s edge of the text so it is not clipped', async (_edge, left, right, margin) => {
+        const rect = (l: number, r: number) => ({ left: l, right: r, top: 0, bottom: 20, width: r - l, height: 20, x: l, y: 0, toJSON: () => ({}) }) as DOMRect;
+        const spy = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+            return this.hasAttribute('data-typed-mark') ? rect(left, right) : rect(100, 500);
+        });
+        try {
+            await startController();
+            renderPage();
+            clickCard();
+            typeNext(1);
+            act(() => typeChar(textarea(), wrongFor(practice.controller!.run!.expected!, 'q')));
+            expect(mark()!.style.marginLeft).toBe(margin);
+        } finally {
+            spy.mockRestore();
+        }
+    });
+
+    it('Stop on error off shows no tag: the wrong character is in the text', async () => {
+        await startController({ settings: { stopOnError: false, forgiveErrors: false } });
+        renderPage();
+        clickCard();
+        typeNext(1);
+        const expected = practice.controller!.run!.expected!;
+        act(() => typeChar(textarea(), wrongFor(expected, 'q')));
+        expect(document.querySelector('[data-glyph="garbage"]')).not.toBeNull();
+        expect(mark()).toBeNull();
+    });
+});

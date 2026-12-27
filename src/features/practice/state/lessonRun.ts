@@ -56,6 +56,14 @@ export interface TypedKeystroke {
     expected: number;
 }
 
+/** A wrong character typed on the caret's position: what the text shows over the expected one. */
+export interface TypedMiss {
+    /** The character the OS produced for the keystroke. */
+    codePoint: number;
+    /** It came from Enter, which the lesson takes as a space. */
+    lineBreak: boolean;
+}
+
 /** A press of a key that types a character, which no keystroke used (§6.6 Strays, live only). */
 export interface StrayInput {
     /** Press edge time, on the DOM clock. */
@@ -107,6 +115,8 @@ export class LessonRun {
     #lastInputAt: number | null = null;
     #capsLock = false;
     #typo = false;
+    /** The wrong character last typed on the caret's position (stop on error), until it advances or a backspace. */
+    #typedMiss: TypedMiss | null = null;
     /** Mirrors TextInput's wrong characters, so a recovery can rewrite their events. */
     #garbage: WaitingKeystroke[] = [];
     #seq = 0;
@@ -146,6 +156,15 @@ export class LessonRun {
     /** A miss is waiting on the current character (stop on error): the text tints it red (§5.2). */
     get typoPending(): boolean {
         return this.#typo;
+    }
+
+    /**
+     * The wrong character last typed on the caret's position while a miss waits
+     * there with Stop on error on, or null. With Stop on error off the wrong
+     * characters are in the text already.
+     */
+    get typedMiss(): TypedMiss | null {
+        return this.#typedMiss;
     }
 
     /** Paused intervals, on the DOM clock; an open pause runs to `now`. */
@@ -205,6 +224,7 @@ export class LessonRun {
             else this.#garbage = [];
             // As keybr's TextInput: after a correction the next character counts as a typo.
             this.#typo = true;
+            this.#typedMiss = null;
             return { ignored: false, feedback, completed: false };
         }
 
@@ -247,6 +267,7 @@ export class LessonRun {
             if ((!stopOnError || forgiveErrors) && this.#garbage.length < GARBAGE_LIMIT) {
                 this.#garbage.push({ event: index, ttt: timing.ttt, pressed });
             }
+            if (stopOnError && !right) this.#typedMiss = { codePoint: typed, lineBreak: event.inputType === 'appendLineBreak' };
             this.#typo = true;
             return { ignored: false, feedback, completed: false, keystroke };
         }
@@ -254,6 +275,7 @@ export class LessonRun {
         const garbage = this.#garbage;
         this.#garbage = [];
         this.#typo = false;
+        this.#typedMiss = null;
         const skipWord = this.textInput.spaceSkipsWords && typed === 0x0020 && expected !== 0x0020;
         if (skipWord) {
             // Space skipped the rest of the word: one miss on the character it left.

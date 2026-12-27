@@ -601,6 +601,7 @@ The sample words are illustrative. With only a s d f j k l unlocked and `j` focu
 | typed correctly | `text-kb-ink` |
 | typed after a miss (recovered) | `text-kb-red underline decoration-wavy decoration-2 decoration-kb-red underline-offset-[6px]` |
 | current character after a miss (stop-on-error) | the recovered style plus `bg-kb-red/15 rounded-sm` |
+| what was typed instead (stop-on-error) | a tag on the current character: `bg-kb-red text-white` (4.7:1), 15 px (13 px compact), semibold. It shows the character the OS produced (the input event's text, so the user's OS layout), or `Space`, `Enter`, `Tab`. It sits under the character on the text's first line and above it otherwise, slides inward at the card's edges, and overlays the next or previous line, so the text never moves. Backspace or the right character removes it; another miss replaces it. With Stop on error off there is no tag: the wrong characters are in the text. |
 | spaces | invisible by default; `·` in `text-muted-foreground/50` when **Show spaces** is on. A missed space shows as a red wavy underline on the gap. |
 | layer underline (on in Drill, off in Guided) | **pending** characters on a non-base layer get a solid `underline decoration-[3px] underline-offset-[6px]` in their layer color via inline `textDecorationColor` (data color). Once typed, the layer underline is dropped, so it never meets the error underline. |
 
