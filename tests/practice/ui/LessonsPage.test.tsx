@@ -339,19 +339,23 @@ describe('Input status (§5.6)', () => {
 });
 
 describe('Review fixes (M1b review R2, R3, R10, R13)', () => {
-    it('Stop on error off: a wrongly typed character shows in the text with the missed style, not as pending text', async () => {
+    it('Stop on error off: a wrongly typed character is not inserted; the expected one turns red with it underneath', async () => {
         await startController({ settings: { stopOnError: false, forgiveErrors: false } });
         renderPage();
         clickCard();
         typeNext(1);
+        const before = document.querySelector('[data-practice-text-card] [aria-hidden="true"].overflow-hidden')!.textContent;
         const expected = practice.controller!.run!.expected!;
         act(() => typeChar(textarea(), expected === 0x71 ? 'z' : 'q'));
-        const garbage = document.querySelector('[data-glyph="garbage"]') as HTMLElement;
-        expect(garbage).not.toBeNull();
-        expect(garbage.textContent).toBe(expected === 0x71 ? 'z' : 'q');
-        expect(garbage.className).toContain('decoration-wavy');
-        expect(garbage.className).toContain('text-kb-red');
-        expect(garbage.className).not.toContain('text-muted-foreground');
+        expect(document.querySelector('[data-glyph="garbage"]')).toBeNull();
+        const cursor = document.querySelector('[data-cursor]') as HTMLElement;
+        expect(cursor.className).toContain('text-kb-red');
+        expect(cursor.className).not.toContain('text-muted-foreground');
+        expect(cursor.querySelector('[data-typed-mark]')!.textContent).toBe(expected === 0x71 ? 'z' : 'q');
+        // The text itself is unchanged: only the mark is added under it.
+        const after = document.querySelector('[data-practice-text-card] [aria-hidden="true"].overflow-hidden')!.cloneNode(true) as HTMLElement;
+        after.querySelectorAll('[data-typed-mark]').forEach((m) => m.remove());
+        expect(after.textContent).toBe(before);
     });
 
     it('Enter on the scope button is left to the button; Enter on the type control moves to the surface', async () => {
@@ -580,14 +584,51 @@ describe('Typed character on a miss (Stop on error)', () => {
         }
     });
 
-    it('Stop on error off shows no tag: the wrong character is in the text', async () => {
-        await startController({ settings: { stopOnError: false, forgiveErrors: false } });
+    it.each([
+        ['Forgive errors on (the default)', true],
+        ['Forgive errors off', false],
+    ])("Stop on error off, %s: several wrong keys show the latest under the expected letter, never inline (the reported screen)", async (_name, forgiveErrors) => {
+        await startController({ settings: { stopOnError: false, forgiveErrors } });
         renderPage();
         clickCard();
-        typeNext(1);
+        const lines = () => document.querySelector('[data-practice-text-card] [aria-hidden="true"].overflow-hidden') as HTMLElement;
+        const textOnly = () => { const c = lines().cloneNode(true) as HTMLElement; c.querySelectorAll('[data-typed-mark]').forEach((m) => m.remove()); return c.textContent; };
+        const before = textOnly();
         const expected = practice.controller!.run!.expected!;
-        act(() => typeChar(textarea(), wrongFor(expected, 'q')));
-        expect(document.querySelector('[data-glyph="garbage"]')).not.toBeNull();
+        const keys = ['a', 's', 'd'].map((k) => wrongFor(expected, k));
+        for (const k of keys) act(() => typeChar(textarea(), k));
+        // Nothing inserted: the reported screen had "asd" in red before the expected "t".
+        expect(document.querySelector('[data-glyph="garbage"]')).toBeNull();
+        expect(textOnly()).toBe(before);
+        const cursor = document.querySelector('[data-cursor]') as HTMLElement;
+        expect(cursor.textContent!.startsWith(String.fromCodePoint(expected))).toBe(true);
+        expect(cursor.className).toContain('text-kb-red');
+        expect(mark()!.textContent).toBe(keys[2]);
+        expect(document.querySelectorAll('[data-typed-mark]')).toHaveLength(1);
+        // Backspace removes the last wrong key; the one before it shows again, then none.
+        backspace();
+        expect(mark()!.textContent).toBe(keys[1]);
+        backspace();
+        backspace();
         expect(mark()).toBeNull();
+        typeNext(1);
+        expect(practice.controller!.run!.textInput.pos).toBe(1);
+    });
+
+    it('a Forgive errors recovery that passes a wrong letter keeps it under that letter', async () => {
+        await startController();
+        renderPage();
+        clickCard();
+        const run = practice.controller!.run!;
+        const text = run.textInput.chars.map((c) => String.fromCodePoint(c.codePoint)).join('');
+        act(() => typeChar(textarea(), wrongFor(text.codePointAt(0)!, 'q')));
+        // The next three characters right: keybr takes the first position as replaced.
+        for (const c of text.slice(1, 4)) act(() => typeChar(textarea(), c));
+        expect(run.textInput.pos).toBe(4);
+        const passed = document.querySelector('[data-typed-mark="passed"]') as HTMLElement;
+        expect(passed.textContent).toBe(wrongFor(text.codePointAt(0)!, 'q'));
+        expect(passed.parentElement!.getAttribute('data-glyph')).toBe('missed');
+        expect(passed.parentElement!.className).not.toContain('decoration-wavy');
+        expect(document.querySelector('[data-typed-mark="current"]')).toBeNull();
     });
 });

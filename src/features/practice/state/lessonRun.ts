@@ -99,6 +99,9 @@ interface WaitingKeystroke {
     event: number;
     ttt: number | null;
     pressed: Path | null;
+    /** What was typed, and whether it was wrong for the position (a right character refused while wrong ones wait is not). */
+    typed: TypedMiss;
+    wrong: boolean;
 }
 
 export class LessonRun {
@@ -115,8 +118,10 @@ export class LessonRun {
     #lastInputAt: number | null = null;
     #capsLock = false;
     #typo = false;
-    /** The wrong character last typed on the caret's position (stop on error), until it advances or a backspace. */
+    /** The wrong character last typed on the caret's position, until it advances or a backspace. */
     #typedMiss: TypedMiss | null = null;
+    /** Positions a Forgive errors recovery passed with a wrong character on them, and that character. */
+    readonly #passedMisses = new Map<number, TypedMiss>();
     /** Mirrors TextInput's wrong characters, so a recovery can rewrite their events. */
     #garbage: WaitingKeystroke[] = [];
     #seq = 0;
@@ -160,11 +165,18 @@ export class LessonRun {
 
     /**
      * The wrong character last typed on the caret's position while a miss waits
-     * there with Stop on error on, or null. With Stop on error off the wrong
-     * characters are in the text already.
+     * there, or null. The text shows it under the expected character; wrong
+     * characters are never shown in the text itself (Monkeytype's "below").
+     * With Stop on error off a backspace removes the last wrong character and
+     * the one before it shows again; with it on, nothing was kept, so it clears.
      */
     get typedMiss(): TypedMiss | null {
         return this.#typedMiss;
+    }
+
+    /** The wrong character a Forgive errors recovery left on an already typed position, or null. */
+    typedAt(pos: number): TypedMiss | null {
+        return this.#passedMisses.get(pos) ?? null;
     }
 
     /** Paused intervals, on the DOM clock; an open pause runs to `now`. */
@@ -224,7 +236,10 @@ export class LessonRun {
             else this.#garbage = [];
             // As keybr's TextInput: after a correction the next character counts as a typo.
             this.#typo = true;
-            this.#typedMiss = null;
+            const waiting = this.textInput.stopOnError ? undefined : [...this.#garbage].reverse().find((g) => g.wrong);
+            this.#typedMiss = waiting?.typed ?? null;
+            // A word backspace takes typed positions back: their recovered misses go with them.
+            for (const at of this.#passedMisses.keys()) if (at >= this.textInput.pos) this.#passedMisses.delete(at);
             return { ignored: false, feedback, completed: false };
         }
 
@@ -264,10 +279,11 @@ export class LessonRun {
                 errorClass: right ? undefined : classifyMiss(this.resolution, expected, typed, this.cols),
             }) - 1;
             const { stopOnError, forgiveErrors } = this.textInput;
+            const miss: TypedMiss = { codePoint: typed, lineBreak: event.inputType === 'appendLineBreak' };
             if ((!stopOnError || forgiveErrors) && this.#garbage.length < GARBAGE_LIMIT) {
-                this.#garbage.push({ event: index, ttt: timing.ttt, pressed });
+                this.#garbage.push({ event: index, ttt: timing.ttt, pressed, typed: miss, wrong: !right });
             }
-            if (stopOnError && !right) this.#typedMiss = { codePoint: typed, lineBreak: event.inputType === 'appendLineBreak' };
+            if (!right) this.#typedMiss = miss;
             this.#typo = true;
             return { ignored: false, feedback, completed: false, keystroke };
         }
@@ -294,6 +310,8 @@ export class LessonRun {
             // was never typed. Replaced: the first waiting keystroke stays its miss.
             // Either way steps[0] is the typo on `before` and steps[1 + i] the i-th rewritten keystroke.
             const rewritten = skipped ? garbage : garbage.slice(1);
+            // Replaced: the position keeps the wrong character typed on it, shown under it from now on.
+            if (!skipped && garbage[0]?.wrong) this.#passedMisses.set(before, garbage[0].typed);
             rewritten.forEach((g, i) => {
                 const old = this.events[g.event];
                 // Live: a keystroke already attributed keeps the path the board showed.
