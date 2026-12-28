@@ -10,6 +10,8 @@
 // The reply is the same packet with value_data rewritten. value_data[0] is
 // always a status. Below, req[i] and rsp[i] index value_data; req[0] is the hand.
 
+import { ReplyTimeoutError } from "./transport";
+
 export const WRAPPER_PREFIX = 0xdd;
 export const VIA_PREFIX = 0xfe;
 export const WRAPPER_ERROR = 0xff;
@@ -30,6 +32,8 @@ export const HAND_RIGHT = 1;
 /** INFO only: "this half", whichever it is. */
 export const HAND_SELF = 0xff;
 export type Hand = typeof HAND_LEFT | typeof HAND_RIGHT;
+/** Manifests and build info only: one image for both halves (svalboard/either). */
+export const HAND_EITHER = 2;
 
 export const otherHand = (hand: Hand): Hand => (hand === HAND_LEFT ? HAND_RIGHT : HAND_LEFT);
 export const handName = (hand: number): "left" | "right" => (hand === HAND_LEFT ? "left" : "right");
@@ -130,6 +134,18 @@ export const INFO_FLAG_TEST_HOOKS = 0x08;
 export const INFO_FLAG_OTHER_DIFFERS = 0x20;
 /** F-N1: a no-chord developer build. Read from the half with USB only. */
 export const INFO_FLAG_NO_CHORD = 0x80;
+
+// INFO page 0 rsp[26]: faster uploads (still protocol 4; 0 from older builds).
+/** CHUNKs may be sent back to back, up to INFO rsp[27] in flight; each is still answered, in order. */
+export const UPLOAD_CHUNK_WINDOW = 0x01;
+/** BEGIN takes a flags byte; BEGIN_REUSE keeps the slot's verified image when it's this manifest's. */
+export const UPLOAD_REUSE_STAGED = 0x02;
+/** BEGIN takes BEGIN_BLOCK_ERASE: the slot erased in 64 KiB blocks, each holding the board about 400 ms. */
+export const UPLOAD_BLOCK_ERASE = 0x04;
+/** BEGIN flags (after the nonce). */
+export const BEGIN_REUSE = 0x01;
+/** Erase in 64 KiB blocks: Keybard waits through each (STATUS asked again after a timeout). */
+export const BEGIN_BLOCK_ERASE = 0x02;
 
 // STATUS rsp[21]
 export const STATUS_FLAG_CHORD_MADE = 0x01;
@@ -237,6 +253,8 @@ export const manifestArgs = (off: number, piece: ArrayLike<number>): number[] =>
 };
 export const armArgs = (mode: number = ARM_MODE_SINGLE): number[] => [mode];
 export const nonceArgs = (nonce: number): number[] => le32(nonce);
+/** BEGIN: the nonce, then (UPLOAD_REUSE_STAGED boards only) the flags byte. */
+export const beginArgs = (nonce: number, flags = 0): number[] => (flags ? [...le32(nonce), flags] : le32(nonce));
 export const chunkArgs = (off: number, data: ArrayLike<number>): number[] => {
     if (data.length < 1 || data.length > CHUNK_PIECE_MAX) throw new RangeError(`chunk of ${data.length} bytes`);
     return [...le24(off), data.length, ...Array.from(data)];
@@ -279,9 +297,35 @@ export interface Info0 {
     chunkMax: number;
     manifestMax: number;
     reportBytes: number;
+    /** What the board adds for uploads (UPLOAD_*): 0 from builds before them. */
+    uploadFlags: number;
+    /** CHUNKs a host may have in flight (UPLOAD_CHUNK_WINDOW); 1 without the window. */
+    chunkWindow: number;
+}
+
+/**
+ * An INFO page 1 reply: page byte 1, then fw_version, then the tag as printable ASCII padded with
+ * zeros (an empty tag on a dev build). Page 0 never looks like this (its slot sizes and JEDEC bytes sit where the tag would).
+ */
+export function looksLikeInfo1(rsp: Uint8Array): boolean {
+    if (rsp[1] !== 1 || u32(rsp, 2) > 0xffff) return false;
+    let i = 6;
+    while (i < 22 && rsp[i] >= 0x20 && rsp[i] < 0x7f) i++;
+    for (; i < 22; i++) if (rsp[i] !== 0) return false;
+    return true;
+}
+
+/** A reply that answers another request: a late one, after that request timed out. */
+export class ReplyMismatchError extends ReplyTimeoutError {
+    constructor(op: number, what: string) {
+        super(op);
+        this.name = "ReplyMismatchError";
+        this.message = `The keyboard's reply was for another request (${what})`;
+    }
 }
 
 export function decodeInfo0({ rsp }: UpdaterReply): Info0 {
+    if (looksLikeInfo1(rsp)) throw new ReplyMismatchError(Op.INFO, "INFO page 1 read as page 0");
     const flags = rsp[21];
     return {
         status: rsp[0],
@@ -308,14 +352,17 @@ export function decodeInfo0({ rsp }: UpdaterReply): Info0 {
         chunkMax: rsp[23],
         manifestMax: rsp[24],
         reportBytes: rsp[25],
+        uploadFlags: rsp[26],
+        chunkWindow: rsp[26] & UPLOAD_CHUNK_WINDOW ? Math.max(1, rsp[27]) : 1,
     };
 }
 
-export function encodeInfo0(i: Omit<Info0, "answered" | "flash16MiB" | "writesFailing" | "releaseBuild" | "testHooks" | "otherDiffers" | "noChord" | "jedec"> & { jedec?: number[] }): Uint8Array {
+export function encodeInfo0(i: Omit<Info0, "answered" | "flash16MiB" | "writesFailing" | "releaseBuild" | "testHooks" | "otherDiffers" | "noChord" | "jedec" | "uploadFlags" | "chunkWindow"> & { jedec?: number[]; uploadFlags?: number; chunkWindow?: number }): Uint8Array {
     return makeRsp(i.status, [
         i.state, i.protocol, ...le16(i.slotBase / 4096), ...le16(i.slotSize / 4096), ...le16(i.maxImage / 4096),
         ...(i.jedec ?? [0xef, 0x40, 0x18]), i.pointingId, i.hand, ...le32(i.fwVersion), i.storageFormat,
         ...le16(i.securityEpoch), i.flags, i.lastError, i.chunkMax, i.manifestMax, i.reportBytes,
+        ...(i.uploadFlags ? [i.uploadFlags, i.chunkWindow ?? 0] : []),
     ]);
 }
 
@@ -328,6 +375,7 @@ export interface Info1 {
 }
 
 export function decodeInfo1({ rsp }: UpdaterReply): Info1 {
+    if (rsp[0] === Status.OK && !looksLikeInfo1(rsp)) throw new ReplyMismatchError(Op.INFO, "INFO page 0 read as page 1");
     return { status: rsp[0], page: rsp[1], fwVersion: u32(rsp, 2), tag: cString(rsp.subarray(6, 22)) };
 }
 

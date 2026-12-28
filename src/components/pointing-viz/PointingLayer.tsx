@@ -7,11 +7,12 @@ import { useIsDark } from "@/lib/theme";
 import { setBall, useBalls } from "@/services/pointing-look.service";
 import type { KeyboardInfo } from "@/types/keyboard.types";
 import { placeDevice, type KeyRect } from "@/utils/pointing-geometry";
-import { boostLabel, pointingFactors, sniperLabel } from "@/utils/pointing-multiplier";
+import { pillLabels } from "@/utils/pointing-multiplier";
 import { BallMenu } from "./BallMenu";
 import { PointingDevice } from "./PointingDevice";
 import { BALL_GLOSS, BALL_SPARKLE, type BallId } from "./webgl/materials";
 import type { PillColors } from "./overlay-draw";
+import { FALLBACK_VELOCITY_COLORS, type VelocityColors } from "./velocity-draw";
 
 
 /** The pill colors from the theme tokens (--kb-pointing-pill-*). */
@@ -25,6 +26,14 @@ export function pillColorsFromTokens(host = false): PillColors {
         fg: cs.getPropertyValue(`${name}-fg`).trim() || fallback.fg,
         shadow: host,
     };
+}
+
+/** Velocity Scroll's color: the speed, from --kb-pointing-velocity. */
+export function velocityColorsFromTokens(host = false): VelocityColors {
+    const fallback = FALLBACK_VELOCITY_COLORS.accent;
+    if (typeof document === "undefined") return { accent: fallback };
+    const cs = getComputedStyle(document.documentElement);
+    return { accent: cs.getPropertyValue(host ? "--kb-pointing-host-velocity" : "--kb-pointing-velocity").trim() || fallback };
 }
 
 interface Props {
@@ -47,12 +56,16 @@ export function PointingLayer({ keyboard, keys, unitPx }: Props) {
     const gloss = BALL_GLOSS;
     const sparkle = BALL_SPARKLE;
     const dark = useIsDark();
-    const factors = useMemo(() => pointingFactors(keyboard.keymap), [keyboard.keymap]);
-    const labels = useMemo(() => ({ sniper: sniperLabel(factors.sniperDivisor), boost: boostLabel(factors.boostFactor) }), [factors]);
+    // The factors the board reports; without them the pills show no number.
+    const labels = useMemo(() => pillLabels(live.factors), [live.factors]);
     // eslint-disable-next-line react-hooks/exhaustive-deps
     const pillColors = useMemo(() => pillColorsFromTokens(false), [dark]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    const velocityColors = useMemo(() => velocityColorsFromTokens(false), [dark]);
     const demo = pointingDemo();
-    const [moving, setMoving] = useState<"left" | "right">(demo?.hand ?? (kinds.right ? "right" : "left"));
+    // The hand that moved last carries Velocity Scroll. Null until a hand moves.
+    // Sniper and boost are the board's, not a hand's: every device shows them.
+    const [moving, setMoving] = useState<"left" | "right" | null>(demo?.motion ? demo.hand : null);
     const [menu, setMenu] = useState<{ side: "left" | "right"; x: number; y: number } | null>(null);
     const onMoved = useCallback((side: "left" | "right") => setMoving((m) => (m === side ? m : side)), []);
     const closeMenu = useCallback(() => setMenu(null), []);
@@ -71,8 +84,7 @@ export function PointingLayer({ keyboard, keys, unitPx }: Props) {
     }, [any, keyboard.kbid, balls.left, balls.right, gloss, sparkle]); // eslint-disable-line react-hooks/exhaustive-deps
 
     if (!any) return null;
-    const moverHas = (side: "left" | "right") => !!placements[side];
-    const modesAt: "left" | "right" = moverHas(moving) ? moving : moverHas("right") ? "right" : "left";
+    const velocityAt = (side: "left" | "right") => moving === null || !placements[moving] || moving === side;
 
     const pick = (side: "left" | "right", ball: BallId) => setBall(keyboard.kbid, side, ball);
 
@@ -93,9 +105,11 @@ export function PointingLayer({ keyboard, keys, unitPx }: Props) {
                         feed={live.feed}
                         sniper={live.sniper}
                         boost={live.boost}
-                        showModes={modesAt === side}
+                        velocityHand={velocityAt(side)}
                         labels={labels}
                         pillColors={pillColors}
+                        velocityColors={velocityColors}
+                        otherKind={placements[side === "left" ? "right" : "left"]?.kind ?? null}
                         onMoved={onMoved}
                         onMenu={(x, y) => setMenu({ side, x, y })}
                     />

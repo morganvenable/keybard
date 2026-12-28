@@ -1,0 +1,975 @@
+"""
+Browser tests of Touchpad tuning (svalboard/qmk "Touchpad tuning" and
+"Touchpad touch": VIA values 55-57, GET_INFO byte 20 bits 5 and 6) against the
+simulated Svalboard, whose two pads play scripted touches through a model of
+the chip's tap and press-and-hold rules. Run with
+`npm run test:e2e:touchpad-tuning`.
+
+  1. Settings: a Touchpad tuning entry beside Hardware, one line and a "Tune
+     touchpad…" button that opens the tuning dialog (dead zone 1.2 mm, tap
+     time 150 ms, hold time 300 ms, the build's scroll start 1.05 mm);
+     ?panel=settings&tune=touchpad opens Settings with the dialog open.
+  2. Pointing Devices: "Tune touchpad…" in its Touchpad section (and no
+     tuning values of its own) opens the same dialog, as
+     ?panel=pointing&tune=touchpad does; Escape closes it.
+  3. Both pads show live: a touch shows within about 100 ms of touch-down,
+     drawn at its reported footprint, and each touch that ends is listed
+     with what it did.
+  4. The dead zone writes and saves (1.2 -> 0.5 mm, VIA 55), the board's
+     setting follows, and the rolling tap is then listed as canceled; back to
+     1.2 mm it taps again. Tap time and hold time write 56 and 54.
+  5. One layout: the controls above both pads, a timer ring in each close-up.
+  6. Not shown: no touchpad (?fakeBoard), or firmware without the setting
+     (?fakeBoard=old): no Touchpad chip or entry, no link.
+  7. No animation beyond the live finger and timer.
+  8. Layout: no sideways overflow at 390 and 1440 px, light and dark, from
+     both entries; ink unlike the page.
+  9. No layout shift within a mode: with 50+ touches played, one, two and
+     three fingers among them, the dialog, the controls, the pads and their
+     close-ups keep their size and place, the touch lists scroll inside their
+     own boxes, and nothing scrolls sideways (390, 1440). Both modes.
+ 10. Every finger (svalboard/qmk "Touchpad fingers", 0x2D page 2): two and
+     three fingers drawn at once, numbered; two fingers get the scroll-start
+     ring around their start centroid and a line between them, no dead zone;
+     three get no guides. The list says "Two-finger tap ✓" and "started
+     after ... mm".
+ 11. Palm rejection (VIA 58): off by default; set to 10 (wider than 20 mm) it writes,
+     the resting palm is drawn as a palm and listed as one.
+ 12. Touchpad mode (?fakeBoard=touchpad, the shipped behavior on Windows
+     and Linux): one line about the system's touchpad settings; dead zone,
+     tap time, hold time, scroll start and the Pointing Devices switches are
+     absent; palm rejection stays; the pads show fingers and palms only, with
+     no close-ups.
+     Built-in gestures (?fakeBoard=touchpad-gestures, as on a Mac) has them.
+ 13. The mode toggle (VIA 59): to built-in gestures asks first (Cancel is
+     the default; Escape and Cancel write nothing), confirming writes it and
+     the chip settings come in live; back to Automatic writes at once. Each
+     mode has its own layout. The same from Pointing Devices' dropdown.
+ 14. The check fits at 390 and 1440 px, light and dark.
+ 15. The touchpad mode takes effect at once, also with Manual Updates
+     (Live Updating off): the switch is on the board with no Apply, read
+     back, never a pending change, and the UI stays in the new mode for
+     2.5 s; back to Automatic the same. In Automatic a report with no
+     valid pad never blinks the settings in.
+ 16. A write the board doesn't take says so and shows the board's value
+     again; palm rejection changes live; a half that stops answering shows
+     as gone after a moment while the other pad and the mode carry on, and
+     nothing moves when it comes back; no leave-page prompt for settings
+     already on the board.
+ 17. v4.3.4 firmware (?fakeBoard=touchpad-434): no mode control, no palm
+     rejection, the fingers page never read, the dialog works as before.
+ 18. Manual Updates: a Hold Time change queued in Pointing Devices, then
+     the dialog's Hold time written at once: the queued change goes, and
+     the board keeps the dialog's value after Apply.
+ 19. Each mode's own layout is filled: no empty band across 60% of the view
+     and 72 px tall, and touchpad mode's lists at most 60% empty with 4-5
+     touches; every screen of the dialog body, scrolled (390, 1440, light
+     and dark).
+ 20. Opening on built-in gestures never shows touchpad mode's layout,
+     sampled every 20 ms.
+ 21. Pads that never answer (invalidFrameEvery = 1): touchpad mode's layout
+     within 3 s, and the view never stays hidden.
+ 22. Unplugged in touchpad mode with the dialog open: the layout stays
+     touchpad mode's, no larger, with no chip sliders; reconnected, the pads
+     are asked again and the layout comes back without them.
+
+Flows 1-11 use ?fakeBoard=touchpad-gestures, where the chip's settings apply.
+
+E2E_MANUAL=1 runs every flow with Manual Updates (Live Updating off); the
+flows pass both ways. E2E_URL and E2E_SKIP_BUILD work as in fake_board_e2e.py. SHOT_DIR=path saves
+screenshots. Needs Python Playwright with Chromium. Exits 1 when a check fails.
+"""
+import os
+import re
+import sys
+import time
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from fake_board_e2e import app_url, wait_connected  # noqa: E402
+from playwright.sync_api import Page, expect, sync_playwright  # noqa: E402
+
+TITLE = "Tune touchpad"
+LINK = "Tune touchpad"
+FROM_SETTINGS = "panel=settings&tune=touchpad"
+FROM_POINTING = "panel=pointing&tune=touchpad"
+
+
+# Manual Updates (Live Updating off), as on Morgan's test-site profile: every settings key it may use.
+MANUAL_UPDATES = """(() => { for (const k of Object.keys(localStorage).concat(['keyboard-settings']))
+    if (/keyboard-settings$/.test(k)) { const v = JSON.parse(localStorage.getItem(k) || '{}'); v['live-updating'] = false; localStorage.setItem(k, JSON.stringify(v)); } })()"""
+
+
+def open_page(browser, url: str, query: str, board="fakeBoard=touchpad-gestures", viewport=(1440, 1000), scheme="light", init=None):
+    context = browser.new_context(viewport={"width": viewport[0], "height": viewport[1]}, color_scheme=scheme, reduced_motion="reduce")
+    # E2E_MANUAL=1 runs every flow with Manual Updates (Live Updating off).
+    init = init or (MANUAL_UPDATES if os.environ.get("E2E_MANUAL") else None)
+    if init:
+        context.add_init_script(init)
+    page = context.new_page()
+    errors = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    page.goto(f"{url}?{board}&{query}&theme={scheme}")
+    wait_connected(page)
+    return context, page, errors
+
+
+def view(page: Page):
+    return page.locator("[data-touchpad-tuning]").first
+
+
+def step_value(page: Page, label: str) -> str:
+    return page.locator(f"[data-step='{label}'] [data-step-value]").first.inner_text()
+
+
+def flow_settings(browser, url):
+    """Settings > Hardware: each touchpad row has a Tune touchpad button that opens the modal over Settings;
+    closing it leaves Settings as it was."""
+    context, page, errors = open_page(browser, url, "panel=settings")
+    expect(page.get_by_label("Search settings")).to_be_visible(timeout=15000)
+    entry = page.locator("[data-pointing-instance] [data-tuner=touchpad]").first
+    expect(entry).to_be_visible(timeout=15000)
+    assert page.locator("[data-step]").count() == 0, "tuning controls inline in Settings"
+    entry.click()
+    dialog = page.get_by_role("dialog", name=TITLE)
+    expect(dialog).to_be_visible(timeout=5000)
+    for label, want in (("Dead Zone", "1.2 mm"), ("Tap Time", "150 ms"), ("Hold Time", "300 ms"), ("Scroll Start", "1.05 mm")):
+        assert step_value(page, label) == want, f"{label} {step_value(page, label)}"
+    page.keyboard.press("Escape")
+    expect(dialog).to_be_hidden(timeout=5000)
+    expect(page.get_by_label("Search settings")).to_be_visible()
+    context.close()
+    context, page, errors2 = open_page(browser, url, FROM_SETTINGS)
+    expect(page.get_by_role("dialog", name=TITLE)).to_be_visible(timeout=15000)
+    expect(page.get_by_label("Search settings")).to_be_visible()
+    assert not errors and not errors2, errors + errors2
+    context.close()
+
+
+def flow_dialog(browser, url):
+    """Pointing Devices: the touchpad card's Tune touchpad button opens the modal over the panel; Escape returns."""
+    context, page, errors = open_page(browser, url, "panel=pointing")
+    link = page.get_by_role("button", name=LINK).first
+    expect(link).to_be_visible(timeout=15000)
+    assert page.locator("[data-step]").count() == 0, "Pointing Devices shows tuning controls"
+    link.click()
+    dialog = page.get_by_role("dialog", name=TITLE)
+    expect(dialog).to_be_visible(timeout=5000)
+    expect(dialog.locator("[data-step='Dead Zone']")).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(dialog).to_be_hidden(timeout=5000)
+    expect(page.locator("[data-pointing-top]")).to_be_visible()
+    context.close()
+    context, page, errors2 = open_page(browser, url, FROM_POINTING)
+    expect(page.get_by_role("dialog", name=TITLE)).to_be_visible(timeout=15000)
+    assert not errors and not errors2, errors + errors2
+    context.close()
+
+
+LATENCY_JS = """() => {
+    // Touch-down time from the board's own clock: a read that first shows a
+    // finger down says how long it has been down. Then when the finger shows.
+    const f = window.keybardFakeBoard.device.firmware;
+    const page = f.touchPage.bind(f);
+    window.__lat = [];
+    let downAt = null;
+    f.touchPage = (out) => {
+        page(out);
+        const down = (out[14] & 2) !== 0, ms = out[24] | (out[25] << 8);
+        if (down && downAt === null) downAt = performance.now() - ms;
+        if (!down) downAt = null;
+    };
+    // The pad's section stays across modes (its drawing is rebuilt when the mode changes).
+    const target = document.querySelector("[data-pad='left']");
+    let shown = false;
+    new MutationObserver(() => {
+        const now = !!target.querySelector("[data-finger]");
+        if (now && !shown && downAt !== null) window.__lat.push(performance.now() - downAt);
+        shown = now;
+    }).observe(target, { subtree: true, childList: true });
+}"""
+
+
+def flow_live(browser, url):
+    context, page, errors = open_page(browser, url, FROM_SETTINGS)
+    expect(page.locator("[data-pad='left'] [data-pad-svg]")).to_be_visible(timeout=15000)
+    expect(page.locator("[data-pad='right'] [data-pad-svg]")).to_be_visible()
+    page.evaluate(LATENCY_JS)
+    page.wait_for_function("window.__lat.length >= 4", timeout=30000)
+    lat = page.evaluate("window.__lat")
+    # The page reads every 90 ms while the pads rest, every 30 ms while busy; a frame to draw.
+    assert max(lat) <= 130 and sum(lat) / len(lat) <= 100, f"touch-down to screen, ms: {[round(x) for x in lat]}"
+    for side in ("left", "right"):
+        page.locator(f"[data-pad='{side}'] [data-outcome]").first.wait_for(timeout=15000)
+    # The simulated board reports each finger's strength and area: drawn as its footprint, not a dot.
+    page.locator("[data-contact='sized']").first.wait_for(state="attached", timeout=15000)
+    kinds = page.locator("[data-outcome]").evaluate_all("els => els.map(e => e.dataset.outcome)")
+    assert set(kinds) & {"tap", "hold", "right", "canceled", "late"}, kinds
+    assert not errors, errors
+    context.close()
+    print(f"     touch-down to screen: {', '.join(str(round(x)) for x in lat)} ms")
+
+
+def press_slider(page: Page, label: str, key: str, times: int):
+    slider = page.get_by_role("slider", name=label)
+    slider.focus()
+    for _ in range(times):
+        slider.press(key)
+
+
+def saves_after(page: Page, vid: int) -> int:
+    return page.evaluate(f"""(() => {{
+        const sent = window.keybardFakeBoard.device.sent.map(r => Array.from(r));
+        const via = sent.filter(r => r[0] === 0xdd && r[5] === 0xfe);
+        let last = -1; via.forEach((r, i) => {{ if (r[6] === 0x07 && r[8] === {vid}) last = i; }});
+        return last < 0 ? 0 : via.slice(last + 1).filter(r => r[6] === 0x09).length;
+    }})()""")
+
+
+def flow_dead_zone(browser, url):
+    context, page, errors = open_page(browser, url, FROM_SETTINGS)
+    expect(page.locator("[data-step='Dead Zone']")).to_be_visible(timeout=15000)
+    press_slider(page, "Dead Zone", "ArrowLeft", 6)  # 1.2 -> 1.0 -> 0.9 -> 0.8 -> 0.7 -> 0.6 -> 0.5
+    page.wait_for_function("window.keybardFakeBoard.device.firmware.padTuning.deadZone === 50", timeout=5000)
+    page.wait_for_timeout(300)
+    assert saves_after(page, 55) >= 1, "dead zone not saved"
+    assert step_value(page, "Dead Zone") == "0.5 mm"
+    # The rolling tap (0.6 mm at the lift) is now canceled.
+    page.locator("[data-pad] [data-outcome='canceled']", has_text="moved 0.6").first.wait_for(state="attached", timeout=15000)
+    press_slider(page, "Dead Zone", "ArrowRight", 6)
+    page.wait_for_function("window.keybardFakeBoard.device.firmware.padTuning.deadZone === 120", timeout=5000)
+    press_slider(page, "Tap Time", "ArrowRight", 1)
+    page.wait_for_function("window.keybardFakeBoard.device.firmware.padTuning.tapMs === 175", timeout=5000)
+    press_slider(page, "Hold Time", "ArrowRight", 1)
+    page.wait_for_function("((window.keybardFakeBoard.device.firmware.padSetting >> 3) & 15) === 7", timeout=5000)  # 350 ms
+    assert step_value(page, "Hold Time") == "350 ms", step_value(page, "Hold Time")
+    assert not errors, errors
+    context.close()
+
+
+def flow_layout(browser, url):
+    """One layout: the pads first, each with a timer ring in its close-up, and the settings below them."""
+    for query in (FROM_SETTINGS, FROM_POINTING):
+        context, page, errors = open_page(browser, url, query)
+        v = view(page)
+        expect(v).to_be_visible(timeout=15000)
+        v.locator("[data-timer-ring]").first.wait_for(timeout=15000)
+        assert v.locator("[data-timer-bar]").count() == 0, f"{query}: a timeline"
+        pads = v.locator("[data-pads]").bounding_box()
+        settings = page.locator("[data-touchpad-settings]").bounding_box()
+        assert settings["y"] > pads["y"], f"{query}: the settings are not below the pads"
+        assert not errors, errors
+        context.close()
+
+
+def flow_hidden(browser, url):
+    """No touchpad, or firmware without the setting: no Tune touchpad button on Settings or Pointing Devices."""
+    for board, why in (("fakeBoard", "no touchpad"), ("fakeBoard=old", "firmware without the setting")):
+        context, page, errors = open_page(browser, url, "panel=settings", board=board)
+        expect(page.get_by_label("Search settings")).to_be_visible(timeout=15000)
+        assert page.locator("[data-tuner=touchpad]").count() == 0, f"{why}: the Settings tuner shows"
+        context.close()
+        context, page, errors2 = open_page(browser, url, "panel=pointing", board=board)
+        expect(page.locator("[data-shared], [data-no-module]").first).to_be_visible(timeout=15000)
+        assert page.get_by_role("button", name=LINK).count() == 0, f"{why}: the link shows"
+        assert not errors and not errors2, errors + errors2
+        context.close()
+
+
+def flow_no_animation(browser, url):
+    context, page, _ = open_page(browser, url, FROM_SETTINGS)
+    expect(view(page)).to_be_visible(timeout=15000)
+    page.wait_for_timeout(500)
+    shared = "[data-slot='slider-thumb'], [data-slot='slider-range'], [data-slot='slider-track'], [data-slot='slider']"
+    bad = view(page).evaluate(f"""root => [root, ...root.querySelectorAll('*')].filter(e => {{
+        const s = getComputedStyle(e);
+        const trans = s.transitionDuration.split(',').some(d => parseFloat(d) !== 0) && !e.matches({shared!r});
+        return s.animationName !== 'none' || trans; }}).map(e => e.tagName + ' ' + String(e.className).slice(0, 60))""")
+    assert not bad, bad[:5]
+    context.close()
+
+
+def flow_layout_checks(browser, url):
+    for width, height in ((390, 844), (1440, 1000)):
+        for scheme in ("light", "dark"):
+            for query in (FROM_SETTINGS, FROM_POINTING):
+                context, page, _ = open_page(browser, url, query, viewport=(width, height), scheme=scheme)
+                v = view(page)
+                expect(v).to_be_visible(timeout=15000)
+                over = page.evaluate("document.documentElement.scrollWidth - document.documentElement.clientWidth")
+                box = page.locator("[data-touchpad-tuning-dialog]").bounding_box()
+                assert over <= 1 and box and box["x"] >= 0 and box["x"] + box["width"] <= width + 1 and box["y"] >= 0 and box["y"] + box["height"] <= height + 1, \
+                    f"{query} {width}px {scheme}: overflow {over}, dialog {box}"
+                ink = page.locator("[data-step='Dead Zone'] [data-step-value]").evaluate("e => getComputedStyle(e).color")
+                bg = page.evaluate("getComputedStyle(document.body).backgroundColor")
+                assert ink != bg, f"ink {ink} on {bg}"
+                context.close()
+
+
+BOXES_JS = """() => {
+    const box = (sel) => [...document.querySelectorAll(sel)].map(e => {
+        const r = e.getBoundingClientRect();
+        return [r.x, r.y, r.width, r.height].map(v => Math.round(v * 2) / 2);
+    });
+    return { dialog: box("[data-touchpad-tuning-dialog]"), controls: box("[data-tuning-controls]"), steps: box("[data-step]"),
+             pads: box("[data-pad-svg]"), closeUps: box("[data-close-up]"), captions: box("[data-close-caption]"), lists: box("[data-outcomes]"),
+             osNote: box("[data-os-mode-note]") };
+}"""
+
+
+# The largest empty region of the tuning view on screen: sampled on a 12 px grid, a point is
+# content when it hits text, a control, a drawing or a list.
+EMPTY_JS = """() => {
+    // The largest region of the tuning view, on screen, with nothing in it: sampled on a 12 px
+    // grid; a point is content when it hits text, a control (a slider row's whole box), a drawing or a list.
+    const root = document.querySelector("[data-touchpad-tuning]");
+    if (!root) return null;
+    const b = root.getBoundingClientRect();
+    const x0 = Math.max(0, b.left), y0 = Math.max(0, b.top);
+    const x1 = Math.min(innerWidth, b.right), y1 = Math.min(innerHeight, b.bottom);
+    const step = 12, cols = Math.floor((x1 - x0) / step), rows = Math.floor((y1 - y0) / step);
+    const CONTENT = "svg, button, input, [role=slider], [role=radio], li, ol, p, h1, h2, h3, h4, span, label, a, [data-slot=slider], [data-step], [data-touchpad-mode]";
+    const empty = [];
+    for (let r = 0; r < rows; r++) {
+        const row = [];
+        for (let c = 0; c < cols; c++) {
+            const el = document.elementFromPoint(x0 + (c + 0.5) * step, y0 + (r + 0.5) * step);
+            const hit = el && el.closest(CONTENT);
+            row.push(!!el && root.contains(el) && !(hit && root.contains(hit)));
+        }
+        empty.push(row);
+    }
+    // Maximal empty rectangles (histogram method); the largest by area among them.
+    const height = new Array(cols).fill(0);
+    let best = { w: 0, h: 0, x: 0, y: 0 };
+    for (let r = 0; r < rows; r++) {
+        for (let c = 0; c < cols; c++) height[c] = empty[r][c] ? height[c] + 1 : 0;
+        const stack = [];
+        for (let c = 0; c <= cols; c++) {
+            const hc = c < cols ? height[c] : 0;
+            let start = c;
+            while (stack.length && stack[stack.length - 1][1] >= hc) {
+                const [s, hs] = stack.pop();
+                const w = (c - s) * step, h = hs * step;
+                if (w * h > best.w * best.h) best = { w, h, x: Math.round(x0 + s * step), y: Math.round(y0 + (r - hs + 1) * step) };
+                start = s;
+            }
+            stack.push([start, hc]);
+        }
+    }
+    return { ...best, viewW: Math.round(x1 - x0) };
+}"""
+
+# A mode's layout has no reserved, empty band: no region across this much of the view's width and
+# this tall with nothing in it. (Space beside a pad drawn at its true size is fine; a row of hidden
+# controls, or a block kept for them, is not.)
+EMPTY_MAX_SHARE, EMPTY_MAX_H = 0.6, 72
+
+
+LISTS_JS = """() => {
+    // Each touch list: its touches, and how much of its box they fill (0-1).
+    const view = document.querySelector("[data-touchpad-tuning]");
+    return {
+        layout: view ? view.dataset.layout || "" : "",
+        lists: [...document.querySelectorAll("[data-outcomes]")].map((ol) => {
+            const items = [...ol.querySelectorAll("li[data-outcome]")];
+            const cs = getComputedStyle(ol);
+            const inner = ol.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
+            const used = items.reduce((h, li) => h + li.getBoundingClientRect().height, 0) + Math.max(0, items.length - 1) * parseFloat(cs.rowGap || "0");
+            return { n: items.length, filled: inner > 0 ? Math.round((used / inner) * 100) / 100 : 1, h: Math.round(ol.clientHeight) };
+        }),
+    };
+}"""
+
+# Touchpad mode's touch lists are sized for a handful of touches: with a typical few in one (4 or 5:
+# lists of 8-9 rows, as asked, are just over 60% empty with 3), at most this much of its box is
+# empty. (Built-in gestures keeps its larger panel, lists included.)
+LIST_MAX_EMPTY = 0.6
+
+
+def assert_filled(page: Page, what: str):
+    gap = page.evaluate(EMPTY_JS)
+    assert gap and not (gap["w"] >= EMPTY_MAX_SHARE * gap["viewW"] and gap["h"] >= EMPTY_MAX_H), f"{what}: an empty band {gap}"
+    lists = page.evaluate(LISTS_JS)
+    if lists["layout"].startswith("os"):
+        loose = [l for l in lists["lists"] if 4 <= l["n"] <= 5 and 1 - l["filled"] > LIST_MAX_EMPTY]
+        assert not loose, f"{what}: a touch list mostly empty with a few touches: {loose}"
+
+
+def flow_filled(browser, url):
+    for (width, height), (board, layout) in [(v, c) for v in ((390, 844), (1440, 1000)) for c in STABLE_CASES]:
+        for scheme in ("light", "dark"):
+            context, page, errors = open_page(browser, url, FROM_POINTING + layout, board=board, viewport=(width, height), scheme=scheme)
+            page.locator("[data-pad-svg]").nth(1).wait_for(timeout=15000)
+            # Each list at a typical start: a few touches in it (the least-used one has 4).
+            page.wait_for_function("""() => { const ls = [...document.querySelectorAll('[data-outcomes]')];
+                return ls.length > 0 && Math.min(...ls.map(l => l.querySelectorAll('li[data-outcome]').length)) >= 4; }""", timeout=60000)
+            # Every screen of the dialog's body, scrolled: what's below the fold at 390 px counts too.
+            body = page.locator("[data-touchpad-tuning-body]")
+            height, screen = body.evaluate("e => [e.scrollHeight, e.clientHeight]")
+            for top in range(0, max(1, height - screen + 1), max(1, screen - 48)):
+                body.evaluate(f"e => {{ e.scrollTop = {top}; }}")
+                page.wait_for_timeout(100)
+                assert_filled(page, f"{width}px {scheme} {board}{layout}, scrolled {top}")
+            if height > screen:
+                body.evaluate("e => { e.scrollTop = e.scrollHeight; }")
+                page.wait_for_timeout(100)
+                assert_filled(page, f"{width}px {scheme} {board}{layout}, scrolled to the end ({height} px in {screen})")
+            assert not errors, errors
+            context.close()
+
+
+# The view as it opens, every 20 ms: [ms, layout, visible, chip sliders shown].
+OPEN_SAMPLES_JS = """async (ms) => { const out = []; const t0 = performance.now();
+    while (performance.now() - t0 < ms) {
+        const v = document.querySelector('[data-touchpad-tuning]');
+        if (v) out.push([Math.round(performance.now() - t0), v.dataset.layout || '', getComputedStyle(v).visibility !== 'hidden',
+            [...document.querySelectorAll("[role='slider']")].some(e => e.getAttribute('aria-label') === 'Dead Zone')]);
+        await new Promise(r => setTimeout(r, 20)); }
+    return out; }"""
+
+
+def open_from_pointing(page: Page):
+    expect(page.get_by_role("button", name=LINK).first).to_be_visible(timeout=15000)
+    page.get_by_role("button", name=LINK).first.click()
+
+
+def flow_open_no_flash(browser, url):
+    """A board on built-in gestures never shows touchpad mode's layout while the dialog opens."""
+    context, page, errors = open_page(browser, url, "panel=pointing")
+    open_from_pointing(page)
+    samples = page.evaluate(OPEN_SAMPLES_JS, 4000)
+    shown = [x for x in samples if x[2]]
+    assert shown, "the view never showed"
+    flash = [x for x in shown if x[1] != "gestures"]
+    assert not flash, f"touchpad mode's layout showed while opening: {flash[:3]}"
+    assert shown[0][0] <= 1500, f"first shown at {shown[0][0]} ms"
+    assert not errors, errors
+    context.close()
+
+
+def flow_open_no_answer(browser, url):
+    """Pads that never answer: touchpad mode's layout after at most 3 s, and the view never stays hidden."""
+    context, page, errors = open_page(browser, url, "panel=pointing", board=PTP)
+    page.evaluate("window.keybardFakeBoard.device.firmware.invalidFrameEvery = 1")
+    open_from_pointing(page)
+    samples = page.evaluate(OPEN_SAMPLES_JS, 5000)
+    shown = [x for x in samples if x[2]]
+    assert shown, "the view stayed hidden"
+    assert shown[0][0] <= 3300, f"first shown at {shown[0][0]} ms"
+    after = [x for x in samples if x[0] >= shown[0][0]]
+    assert all(x[2] for x in after), f"hidden again after showing: {[x for x in after if not x[2]][:3]}"
+    assert all(x[1] == "os" and not x[3] for x in after), f"not touchpad mode's layout: {[x for x in after if x[1] != 'os' or x[3]][:3]}"
+    page.evaluate("window.keybardFakeBoard.device.firmware.invalidFrameEvery = 0")
+    assert not errors, errors
+    context.close()
+
+
+def flow_unplug(browser, url):
+    """Touchpad mode, modal open, the board unplugged: the layout stays touchpad mode's, compact, with no
+    sliders that don't apply. Back: the pads are asked again, and the layout comes back without a flash."""
+    context, page, errors = open_page(browser, url, FROM_POINTING, board=PTP)
+    expect(page.locator("[data-touchpad-tuning][data-layout=os]")).to_be_visible(timeout=15000)
+    page.locator("[data-pad-svg]").nth(1).wait_for(timeout=15000)
+    before = page.locator("[data-touchpad-tuning-dialog]").bounding_box()
+    page.evaluate("() => { const e = new Event('disconnect'); e.device = window.keybardFakeBoard.device; navigator.hid.dispatchEvent(e); }")
+    expect(page.locator("[data-live-absent]")).to_be_visible(timeout=5000)
+    page.wait_for_timeout(500)
+    assert page.evaluate("document.querySelector('[data-touchpad-tuning]').dataset.layout") == "os", "the layout changed on unplug"
+    for label in CHIP_SETTINGS:
+        expect(page.get_by_role("slider", name=label)).to_have_count(0)
+    after = page.locator("[data-touchpad-tuning-dialog]").bounding_box()
+    assert after["height"] <= before["height"] + 1 and after["width"] <= before["width"] + 1, f"the modal grew on unplug: {before} -> {after}"
+    assert_filled(page, "unplugged")
+    # Back: the page's own Connect (behind the modal), then the normal wait for the pads.
+    page.evaluate("() => [...document.querySelectorAll('button')].find(b => b.textContent.trim() === 'Connect').click()")
+    samples = page.evaluate(OPEN_SAMPLES_JS, 4000)
+    shown = [x for x in samples if x[2]]
+    assert shown and shown[-1][1] == "os", f"after reconnecting: {samples[-3:]}"
+    assert not [x for x in shown if x[3]], "the chip's sliders showed after reconnecting"
+    page.locator("[data-pad-svg]").nth(1).wait_for(timeout=15000)
+    assert not errors, errors
+    context.close()
+
+
+FINGERS_JS = "() => Math.max(0, ...[...document.querySelectorAll('[data-pad]')].map(p => p.querySelectorAll('[data-finger]').length))"
+
+
+STABLE_CASES = (("fakeBoard=touchpad-gestures", ""), ("fakeBoard=touchpad", ""))
+
+
+def flow_stable(browser, url):
+    for (width, height), (board, layout) in [(v, c) for v in ((390, 844), (1440, 1000)) for c in STABLE_CASES]:
+        context, page, errors = open_page(browser, url, FROM_SETTINGS + layout, board=board, viewport=(width, height))
+        expect(view(page)).to_be_visible(timeout=15000)
+        page.locator("[data-pad-svg]").nth(1).wait_for(timeout=15000)
+        page.wait_for_timeout(500)
+        first = page.evaluate(BOXES_JS)
+        page.evaluate("window.keybardFakeBoard.device.firmware.touchSpeed = 6")
+        changes, touches, started, counts = [], 0, time.time(), set()
+        while (touches < 50 or not {1, 2, 3} <= counts) and time.time() - started < 120:
+            page.wait_for_timeout(100)
+            counts.add(page.evaluate(FINGERS_JS))
+            now = page.evaluate(BOXES_JS)
+            if now != first:
+                changes.append({k: (first[k], now[k]) for k in first if first[k] != now[k]})
+            touches = page.evaluate("[...document.querySelectorAll('[data-pad]')].reduce((n, e) => n + Number(e.dataset.touches || 0), 0)")
+        lists = page.locator("[data-outcomes]").evaluate_all("els => els.map(e => [e.children.length, e.scrollHeight > e.clientHeight])")
+        side = page.evaluate("""[document.documentElement, document.querySelector('[data-touchpad-tuning-body]')]
+            .map(e => e.scrollWidth - e.clientWidth)""")
+        case = f"{width}px {board}{layout}"
+        assert touches >= 50, f"{case}: only {touches} touches played"
+        assert {1, 2, 3} <= counts, f"{case}: finger counts seen {sorted(counts)}"
+        assert not changes, f"{case}: layout moved: {changes[0]}"
+        # The lists keep their boxes (checked above with everything else), so a full one scrolls inside
+        # its box; a tall one may not be full yet.
+        boxes = page.locator("[data-outcomes]").evaluate_all("els => els.map(e => getComputedStyle(e).overflowY)")
+        assert all(n > 5 for n, _ in lists) and all(o == "auto" for o in boxes), f"{case}: the lists don't scroll in place: {lists} {boxes}"
+        assert max(side) <= 1, f"{case}: sideways scroll {side}"
+        assert not errors, errors
+        context.close()
+        print(f"     {case}: {touches} touches, 1-3 fingers, nothing moved")
+
+
+def wait_fingers(page: Page, n: int, gesture: str, timeout=30000, extra=""):
+    page.wait_for_function(f"""() => {{
+        const p = document.querySelector("[data-pad='left']");
+        return !!p && p.dataset.gesture === '{gesture}' && p.querySelectorAll('[data-finger]').length === {n}
+            && !!p.querySelector("[data-touch='down']") {extra};
+    }}""", timeout=timeout)
+
+
+def flow_fingers(browser, url):
+    context, page, errors = open_page(browser, url, FROM_SETTINGS)
+    left = page.locator("[data-pad='left']")
+    expect(left.locator("[data-pad-svg]")).to_be_visible(timeout=15000)
+    wait_fingers(page, 2, "two")
+    assert left.locator("[data-two-line]").count() == 1, "no line between the two fingers"
+    assert left.locator("[data-close-up='two'] [data-scroll-ring]").count() == 1, "no scroll-start ring"
+    assert left.locator("[data-dead-zone]").count() == 0, "a dead zone with two fingers"
+    labels = left.locator("[data-finger-label]").all_text_contents()
+    assert sorted(labels) == ["1", "2"], labels
+    assert "scroll start" in left.locator("[data-close-caption]").inner_text()
+    wait_fingers(page, 3, "many")
+    assert left.locator("[data-scroll-ring], [data-dead-zone], [data-two-line]").count() == 0, "guides with three fingers"
+    assert sorted(left.locator("[data-finger-label]").all_text_contents()) == ["1", "2", "3"]
+    left.locator("[data-outcome='right']", has_text="Two-finger tap ✓").first.wait_for(state="attached", timeout=30000)
+    left.locator("[data-outcome='scroll']", has_text="started after").first.wait_for(state="attached", timeout=30000)
+    left.locator("[data-outcome='multi']", has_text="Three fingers").first.wait_for(state="attached", timeout=30000)
+    assert page.locator("[data-palm]").count() == 0, "a palm with palm rejection off"
+    assert not errors, errors
+    context.close()
+
+
+def flow_palm(browser, url):
+    context, page, errors = open_page(browser, url, FROM_SETTINGS)
+    expect(page.locator("[data-step='Palm Rejection']")).to_be_visible(timeout=15000)
+    assert step_value(page, "Palm Rejection") == "Off"
+    press_slider(page, "Palm Rejection", "ArrowRight", 7)  # off, 4, 5, 6, 7, 8, 9, 10
+    page.wait_for_function("window.keybardFakeBoard.device.firmware.padPalm === 10", timeout=5000)
+    page.wait_for_timeout(300)
+    assert saves_after(page, 58) >= 1, "palm rejection not saved"
+    assert step_value(page, "Palm Rejection") == "wider than 20 mm"
+    page.locator("[data-pad] [data-palm]").first.wait_for(state="attached", timeout=30000)
+    page.locator("[data-pad] [data-outcome='palm']", has_text="Palm, 23 mm wide").first.wait_for(state="attached", timeout=30000)
+    assert not errors, errors
+    context.close()
+
+
+CHIP_SETTINGS = ("Dead Zone", "Tap Time", "Hold Time", "Scroll Start")
+SWITCHES = ("Tap to Click", "Two-Finger Tap to Right Click", "Press and Hold to Drag")
+PTP = "fakeBoard=touchpad"
+
+
+def mode_writes(page: Page) -> list:
+    return page.evaluate("window.keybardFakeBoard.device.firmware.customWrites.filter(w => w.id === 59).map(w => w.value[0])")
+
+
+def flow_os_mode(browser, url):
+    """Touchpad mode (the shipped board: Windows has the pads in touchpad mode): the modal shows fingers and
+    palms only, with palm rejection and none of the chip's settings; Gestures on the card says Automatic."""
+    context, page, errors = open_page(browser, url, FROM_POINTING, board=PTP)
+    expect(page.locator("[data-touchpad-tuning][data-layout=os]")).to_be_visible(timeout=15000)
+    for label in CHIP_SETTINGS:
+        expect(page.get_by_role("slider", name=label)).to_have_count(0)
+    for name in SWITCHES:
+        expect(page.get_by_role("group", name=name, exact=True)).to_have_count(0)
+    expect(page.get_by_role("slider", name="Palm Rejection")).to_have_count(1)
+    page.locator("[data-pad='left'] [data-outcome]").first.wait_for(state="attached", timeout=30000)
+    page.locator("[data-pad='left'] [data-finger]").first.wait_for(state="attached", timeout=30000)
+    page.wait_for_timeout(9000)
+    texts = page.locator("[data-pad] [data-outcome]").all_inner_texts()
+    assert texts and all(re.match(r"^(One finger|(Two|Three|Four|Five) fingers), \d+ ms$|^Palm: ", t) for t in texts), texts
+    guides = "[data-dead-zone], [data-scroll-ring], [data-timer-ring], [data-two-line], [data-mark], [data-path]"
+    assert page.locator(guides).count() == 0, "gesture guides in touchpad mode"
+    assert page.locator("[data-close-up], [data-close-caption]").count() == 0, "close-ups in touchpad mode"
+    page.keyboard.press("Escape")
+    expect(page.get_by_role("dialog", name=TITLE)).to_be_hidden(timeout=5000)
+    expect(page.locator("[data-hand=right]").get_by_role("radio", name="Automatic")).to_have_attribute("aria-checked", "true")
+    context.close()
+    # Built-in gestures (a Mac): the switches and the chip settings are in the modal.
+    context, page, errors2 = open_page(browser, url, FROM_POINTING, board="fakeBoard=touchpad-gestures")
+    expect(page.get_by_role("slider", name="Dead Zone")).to_be_visible(timeout=15000)
+    for name in SWITCHES:
+        expect(page.get_by_role("group", name=name, exact=True)).to_be_visible(timeout=5000)
+    assert not (errors or errors2), errors + errors2
+    context.close()
+
+
+def flow_mode_toggle(browser, url):
+    """Gestures on the touchpad card: to Built-in gestures asks first (Cancel the default; Escape and Cancel write
+    nothing), confirming writes it and the chip settings come into the modal; back to Automatic writes at once."""
+    context, page, errors = open_page(browser, url, "panel=pointing", board=PTP)
+    card = page.locator("[data-hand=right]")
+    expect(card.get_by_role("radio", name="Automatic")).to_have_attribute("aria-checked", "true", timeout=15000)
+    confirm = page.get_by_role("dialog", name="Use built-in gestures?")
+    built_in = card.get_by_role("radio", name="Built-in gestures")
+    # Escape cancels, and Cancel is the default.
+    built_in.click()
+    expect(confirm).to_be_visible(timeout=5000)
+    assert page.evaluate("document.activeElement && document.activeElement.hasAttribute('data-cancel')"), "Cancel is not the default"
+    # The body: plain sentences, the pads stay a touchpad device.
+    expect(confirm).to_contain_text("Your computer's touchpad features won't apply on Windows and Linux")
+    expect(confirm).to_contain_text("Macs work the same either way. We recommend Automatic.")
+    expect(confirm).not_to_contain_text("stop being a touchpad")
+    assert confirm.locator("ul, li, b, strong").count() == 0, "the body is not plain sentences"
+    page.keyboard.press("Escape")
+    expect(confirm).to_be_hidden(timeout=5000)
+    # Cancel does the same.
+    built_in.click()
+    expect(confirm).to_be_visible(timeout=5000)
+    confirm.get_by_role("button", name="Cancel").click()
+    expect(confirm).to_be_hidden(timeout=5000)
+    page.wait_for_timeout(300)
+    assert mode_writes(page) == [], f"written on cancel: {mode_writes(page)}"
+    assert page.evaluate("window.keybardFakeBoard.device.firmware.padMode") == 0
+    expect(card.get_by_role("radio", name="Automatic")).to_have_attribute("aria-checked", "true")
+    # Confirm: written; the modal now has the chip's settings, live.
+    built_in.click()
+    confirm.get_by_role("button", name="Use built-in gestures").click()
+    page.wait_for_function("window.keybardFakeBoard.device.firmware.padMode === 1", timeout=5000)
+    assert mode_writes(page) == [1], mode_writes(page)
+    card.get_by_role("button", name=LINK).click()
+    expect(page.get_by_role("slider", name="Dead Zone")).to_be_visible(timeout=10000)
+    page.wait_for_timeout(500)
+    assert_filled(page, "built-in gestures, after the switch")
+    page.keyboard.press("Escape")
+    # Back to Automatic: no check, written at once.
+    card.get_by_role("radio", name="Automatic").click()
+    expect(confirm).to_be_hidden()
+    page.wait_for_function("window.keybardFakeBoard.device.firmware.padMode === 0", timeout=5000)
+    assert mode_writes(page) == [1, 0], mode_writes(page)
+    card.get_by_role("button", name=LINK).click()
+    expect(page.get_by_role("slider", name="Palm Rejection")).to_be_visible(timeout=10000)
+    expect(page.get_by_role("slider", name="Dead Zone")).to_have_count(0, timeout=5000)
+    page.wait_for_timeout(500)
+    assert_filled(page, "Automatic, after the switch back")
+    assert not errors, errors
+    context.close()
+
+
+PENDING_JS = r"""() => [...document.querySelectorAll('button')].some(b => /^(Pending \(|Apply \d+ Change)/.test(b.textContent.trim()))"""
+
+
+def flow_mode_immediate(browser, url):
+    """The touchpad mode takes effect at once: with Manual Updates (Live Updating off) the switch is written to
+    the board right away, read back, and never becomes a pending change. In Automatic a report with no valid pad
+    never blinks the chip's settings into the modal."""
+    context, page, errors = open_page(browser, url, "panel=pointing", board=PTP, init=MANUAL_UPDATES)
+    card = page.locator("[data-hand=right]")
+    expect(card.get_by_role("radio", name="Automatic")).to_have_attribute("aria-checked", "true", timeout=15000)
+    assert page.evaluate("JSON.parse(localStorage.getItem('keyboard-settings') || '{}')['live-updating']") is False, "Manual Updates didn't take"
+    page.evaluate("window.keybardFakeBoard.device.firmware.invalidFrameEvery = 3; window.keybardFakeBoard.device.firmware.leftOsDropEvery = 4")
+    card.get_by_role("button", name=LINK).click()
+    page.locator("[data-pad-svg]").nth(1).wait_for(timeout=15000)
+    blinks = page.evaluate("""async () => { let n = 0; for (let i = 0; i < 15; i++) { await new Promise(r => setTimeout(r, 100));
+        if ([...document.querySelectorAll("[role='slider']")].some(e => e.getAttribute('aria-label') === 'Dead Zone' && !e.closest('[aria-hidden="true"]'))) n++; } return n; }""")
+    assert blinks == 0, f"the gesture settings blinked in {blinks} times in Automatic"
+    page.evaluate("window.keybardFakeBoard.device.firmware.invalidFrameEvery = 0; window.keybardFakeBoard.device.firmware.leftOsDropEvery = 0")
+    page.keyboard.press("Escape")
+    card.get_by_role("radio", name="Built-in gestures").click()
+    page.get_by_role("dialog", name="Use built-in gestures?").get_by_role("button", name="Use built-in gestures").click()
+    # On the board at once, with no Apply.
+    page.wait_for_function("window.keybardFakeBoard.device.firmware.padMode === 1", timeout=3000)
+    page.wait_for_timeout(1000)
+    assert not page.evaluate(PENDING_JS), "a pending change appeared"
+    expect(card.get_by_role("radio", name="Built-in gestures")).to_have_attribute("aria-checked", "true")
+    assert mode_writes(page) == [1], f"writes {mode_writes(page)}"
+    assert page.locator("[data-builtin-confirm]").count() == 0, "the confirmation came back"
+    # The modal's steppers write at once too, with no pending change.
+    card.get_by_role("button", name=LINK).click()
+    press_slider(page, "Dead Zone", "ArrowLeft", 1)  # 1.2 -> 1.0 mm
+    page.wait_for_function("window.keybardFakeBoard.device.firmware.padTuning.deadZone === 100", timeout=3000)
+    page.wait_for_timeout(500)
+    assert not page.evaluate(PENDING_JS), "the dead zone became a pending change"
+    press_slider(page, "Dead Zone", "ArrowRight", 1)
+    page.wait_for_function("window.keybardFakeBoard.device.firmware.padTuning.deadZone === 120", timeout=3000)
+    page.keyboard.press("Escape")
+    # Back to Automatic: at once too, no pending change.
+    card.get_by_role("radio", name="Automatic").click()
+    page.wait_for_function("window.keybardFakeBoard.device.firmware.padMode === 0", timeout=3000)
+    page.wait_for_timeout(1000)
+    assert not page.evaluate(PENDING_JS), "a pending change after Automatic"
+    expect(card.get_by_role("radio", name="Automatic")).to_have_attribute("aria-checked", "true")
+    assert mode_writes(page) == [1, 0], mode_writes(page)
+    assert no_leave_prompt(page), "leaving the page warns about the mode"
+    assert not errors, errors
+    context.close()
+
+
+def no_leave_prompt(page: Page) -> bool:
+    """Closing the page asks nothing: no unsaved edits (board state never counts as one)."""
+    asked = []
+    page.on("dialog", lambda d: (asked.append(d.type), d.dismiss()))
+    page.close(run_before_unload=True)
+    time.sleep(0.5)
+    return "beforeunload" not in asked
+
+
+def flow_errors_and_halves(browser, url):
+    """A write the board doesn't take says so and shows the board's value; palm
+    rejection changes live; a missing half shows as gone after a moment, with the
+    other pad and the mode carrying on."""
+    context, page, errors = open_page(browser, url, FROM_SETTINGS, board=PTP)
+    expect(page.locator("[data-step='Palm Rejection']")).to_be_visible(timeout=15000)
+    page.locator("[data-pad-svg]").nth(1).wait_for(timeout=15000)
+    # The next palm write fails on the way to the board.
+    page.evaluate("""() => { const d = window.keybardFakeBoard.device; const send = d.sendReport.bind(d); let armed = true;
+        d.sendReport = async (id, data) => { const b = new Uint8Array(data.buffer ? data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength) : data);
+            if (armed && b[5] === 0xfe && b[6] === 0x07 && b[8] === 58) { armed = false; throw new Error('simulated write failure'); }
+            return send(id, data); }; }""")
+    press_slider(page, "Palm Rejection", "ArrowRight", 1)
+    expect(page.locator("[data-write-error]")).to_be_visible(timeout=5000)
+    expect(page.locator("[data-step='Palm Rejection'] [data-step-value]")).to_have_text("Off", timeout=5000)
+    assert page.evaluate("window.keybardFakeBoard.device.firmware.padPalm") == 0
+    # The next one lands, live: the error goes and the board has it.
+    press_slider(page, "Palm Rejection", "ArrowRight", 1)
+    page.wait_for_function("window.keybardFakeBoard.device.firmware.padPalm === 4", timeout=5000)
+    expect(page.locator("[data-write-error]")).to_have_count(0, timeout=5000)
+    page.locator("[data-pad] [data-palm]").first.wait_for(state="attached", timeout=30000)  # the resting palm, wider than 13 mm
+    press_slider(page, "Palm Rejection", "ArrowLeft", 1)
+    page.wait_for_function("window.keybardFakeBoard.device.firmware.padPalm === 0", timeout=5000)
+    page.wait_for_timeout(500)  # that write's read-back done before the next failure is armed
+    # The write and the read-back both fail (the cable drops): the old value comes back, the
+    # error stays, and nothing claims the board has the new value (no unsaved edit either).
+    page.evaluate("""() => { const d = window.keybardFakeBoard.device; const send = d.sendReport.bind(d); let left = 2;
+        d.sendReport = async (id, data) => { const b = new Uint8Array(data.buffer ? data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength) : data);
+            if (left > 0 && b[5] === 0xfe && (b[6] === 0x07 || b[6] === 0x08) && b[8] === 58) { left--; throw new Error('simulated write failure'); }
+            return send(id, data); }; }""")
+    press_slider(page, "Palm Rejection", "ArrowRight", 1)
+    expect(page.locator("[data-write-error]")).to_be_visible(timeout=5000)
+    expect(page.locator("[data-step='Palm Rejection'] [data-step-value]")).to_have_text("Off", timeout=5000)
+    assert page.evaluate("window.keybardFakeBoard.device.firmware.padPalm") == 0
+    # The write lands but its read-back fails: the board has it, and the message says just that.
+    page.wait_for_timeout(500)
+    page.evaluate("""() => { const d = window.keybardFakeBoard.device; const send = d.sendReport.bind(d); let left = 1;
+        d.sendReport = async (id, data) => { const b = new Uint8Array(data.buffer ? data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength) : data);
+            if (left > 0 && b[5] === 0xfe && b[6] === 0x08 && b[8] === 58) { left--; throw new Error('simulated read failure'); }
+            return send(id, data); }; }""")
+    press_slider(page, "Palm Rejection", "ArrowRight", 1)
+    page.wait_for_function("window.keybardFakeBoard.device.firmware.padPalm === 4", timeout=5000)
+    expect(page.locator("[data-write-error]")).to_contain_text("couldn't read it back", timeout=5000)
+    expect(page.locator("[data-step='Palm Rejection'] [data-step-value]")).to_have_text("wider than 13 mm")
+    press_slider(page, "Palm Rejection", "ArrowLeft", 1)
+    page.wait_for_function("window.keybardFakeBoard.device.firmware.padPalm === 0", timeout=5000)
+    page.wait_for_timeout(500)
+    # The left half stops answering: shown as gone after about a second; the right pad and the mode carry on.
+    first = page.evaluate(BOXES_JS)
+    page.evaluate("window.keybardFakeBoard.device.firmware.leftMissing = true")
+    expect(page.locator("[data-pad='left'] [data-pad-absent]")).to_be_visible(timeout=5000)
+    expect(page.locator("[data-pad='right'] [data-pad-svg]")).to_be_visible()
+    expect(page.get_by_role("slider", name="Dead Zone")).to_have_count(0)  # still touchpad mode (the error line holds the note's place)
+    page.evaluate("window.keybardFakeBoard.device.firmware.leftMissing = false")
+    expect(page.locator("[data-pad='left'] [data-pad-svg]")).to_be_visible(timeout=5000)
+    page.wait_for_timeout(300)
+    assert page.evaluate(BOXES_JS) == first, "the layout moved after the half came back"
+    assert no_leave_prompt(page), "leaving the page warns about settings already on the board"
+    assert not [e for e in errors if "simulated" not in e], errors
+    context.close()
+
+
+def flow_old_firmware(browser, url):
+    """v4.3.4's firmware (the touch page only): no Gestures row, no palm rejection, no fingers page read, and the
+    modal works as before."""
+    context, page, errors = open_page(browser, url, FROM_POINTING, board="fakeBoard=touchpad-434")
+    expect(page.locator("[data-pad='left'] [data-pad-svg]")).to_be_visible(timeout=15000)
+    page.wait_for_timeout(3000)
+    assert page.get_by_role("slider", name="Palm Rejection").count() == 0, "palm rejection on firmware without it"
+    assert page.evaluate("window.keybardFakeBoard.device.firmware.fingersReads") == 0, "the fingers page was read"
+    page.locator("[data-pad] [data-outcome]").first.wait_for(state="attached", timeout=30000)
+    page.keyboard.press("Escape")
+    assert page.locator("[data-hand] [data-row=Gestures]").count() == 0, "a Gestures row on firmware without it"
+    expect(page.get_by_role("button", name=LINK).first).to_be_visible()
+    assert not errors, errors
+    context.close()
+
+
+def hold_writes(page: Page) -> list:
+    return page.evaluate("window.keybardFakeBoard.device.firmware.customWrites.filter(w => w.id === 54).map(w => w.value[0] | (w.value[1] << 8))")
+
+
+def flow_queued_then_dialog(browser, url):
+    """Manual Updates: the modal's Hold Time is written to the board at once, never queued; a write that fails along
+    with its read-back shows the board's value and the error, and nothing is left to apply."""
+    context, page, errors = open_page(browser, url, FROM_POINTING, init=MANUAL_UPDATES)
+    expect(page.get_by_role("dialog", name=TITLE)).to_be_visible(timeout=15000)
+    step = page.get_by_role("slider", name="Hold Time")
+    step.focus()
+    step.press("Home")  # 20 ms, at once
+    page.wait_for_function("((window.keybardFakeBoard.device.firmware.padSetting >> 3) & 15) === 1", timeout=5000)  # 20 ms
+    page.wait_for_timeout(400)
+    assert not page.evaluate(PENDING_JS), "the Hold Time became a pending change"
+    page.keyboard.press("Escape")
+    expect(page.get_by_role("dialog", name=TITLE)).to_be_hidden(timeout=5000)
+    assert hold_writes(page) == [20], f"hold time writes {hold_writes(page)}"
+    assert not errors, errors
+    context.close()
+    # A write that fails along with its read-back: the modal shows what the board has.
+    context, page, errors = open_page(browser, url, FROM_POINTING, init=MANUAL_UPDATES)
+    expect(page.get_by_role("dialog", name=TITLE)).to_be_visible(timeout=15000)
+    page.evaluate("""() => { const d = window.keybardFakeBoard.device; const send = d.sendReport.bind(d); let left = 2;
+        d.sendReport = async (id, data) => { const b = new Uint8Array(data.buffer ? data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength) : data);
+            if (left > 0 && b[5] === 0xfe && (b[6] === 0x07 || b[6] === 0x08) && b[8] === 54) { left--; throw new Error('simulated write failure'); }
+            return send(id, data); }; }""")
+    step = page.get_by_role("slider", name="Hold Time")
+    step.focus()
+    step.press("Home")  # 20 ms: the write fails
+    expect(page.locator("[data-write-error]")).to_be_visible(timeout=5000)
+    page.wait_for_timeout(300)
+    assert not page.evaluate(PENDING_JS), "a change is still waiting after the failed write"
+    assert step_value(page, "Hold Time") == "300 ms", f"shown {step_value(page, 'Hold Time')}, not the board's 300 ms"
+    assert ((page.evaluate("window.keybardFakeBoard.device.firmware.padSetting") >> 3) & 15) == 0, "the board's hold time changed"
+    assert not [e for e in errors if "simulated write failure" not in e], errors
+    context.close()
+
+
+def flow_confirm_layout(browser, url):
+    for width, height in ((390, 844), (1440, 1000)):
+        for scheme in ("light", "dark"):
+            context, page, _ = open_page(browser, url, "panel=pointing", board=PTP, viewport=(width, height), scheme=scheme)
+            page.locator("[data-hand=right]").get_by_role("radio", name="Built-in gestures").click()
+            expect(page.locator("[data-builtin-confirm]")).to_be_visible(timeout=15000)
+            box = page.locator("[data-builtin-confirm]").bounding_box()
+            assert box and box["x"] >= 0 and box["x"] + box["width"] <= width + 1 and box["y"] >= 0 and box["y"] + box["height"] <= height + 1, f"{width} {scheme}: {box}"
+            over = page.evaluate("document.documentElement.scrollWidth - document.documentElement.clientWidth")
+            assert over <= 1, f"{width} {scheme}: sideways {over}"
+            context.close()
+
+
+def fingers_shots(browser, url, out):
+    gestures = "fakeBoard=touchpad-gestures"
+    for scheme in ("light", "dark"):
+        for n, gesture in ((1, "one"), (2, "two"), (3, "many")):
+            context, page, _ = open_page(browser, url, FROM_SETTINGS, board=gestures, scheme=scheme)
+            expect(view(page)).to_be_visible(timeout=15000)
+            # Two fingers: the scroll, its average travel past half the scroll start.
+            extra = "&& (() => { const t = p.querySelector('[data-travel-ring]'); return !!t && Number(t.getAttribute('r')) > 60; })()" if n == 2 else ""
+            wait_fingers(page, n, gesture, timeout=40000, extra=extra)
+            page.screenshot(path=os.path.join(out, f"fingers-{n}-{scheme}.png"))
+            context.close()
+        context, page, _ = open_page(browser, url, FROM_SETTINGS, board=PTP, scheme=scheme)
+        expect(view(page)).to_be_visible(timeout=15000)
+        wait_fingers(page, 2, "os", timeout=40000)
+        page.screenshot(path=os.path.join(out, f"touchpad-mode-{scheme}.png"))
+        page.keyboard.press("Escape")
+        page.locator("[data-hand=right]").get_by_role("radio", name="Built-in gestures").click()
+        expect(page.locator("[data-builtin-confirm]")).to_be_visible(timeout=5000)
+        page.wait_for_timeout(300)
+        page.screenshot(path=os.path.join(out, f"confirm-{scheme}.png"))
+        # Both directions.
+        page.locator("[data-builtin-confirm] [data-confirm]").click()
+        page.wait_for_timeout(2500)
+        page.screenshot(path=os.path.join(out, f"switch-to-builtin-{scheme}.png"))
+        page.get_by_role("radio", name="Automatic").click()
+        page.wait_for_timeout(1500)
+        page.screenshot(path=os.path.join(out, f"switch-to-automatic-{scheme}.png"))
+        context.close()
+    context, page, _ = open_page(browser, url, FROM_SETTINGS, board=PTP, viewport=(390, 844))
+    page.get_by_role("radio", name="Built-in gestures").click()
+    expect(page.locator("[data-builtin-confirm]")).to_be_visible(timeout=15000)
+    page.wait_for_timeout(300)
+    page.screenshot(path=os.path.join(out, "confirm-phone-light.png"))
+    context.close()
+
+
+def shots(browser, url, out):
+    os.makedirs(out, exist_ok=True)
+    for scheme in ("light", "dark"):
+        for query, tag in ((FROM_SETTINGS, "from-settings"), (FROM_POINTING, "from-pointing")):
+            context, page, _ = open_page(browser, url, query, scheme=scheme)
+            expect(view(page)).to_be_visible(timeout=15000)
+            # One loop of the scripted touches, then a moment with a finger down.
+            page.wait_for_timeout(11000)
+            page.locator("[data-contact='sized']").first.wait_for(state="attached", timeout=15000)
+            page.screenshot(path=os.path.join(out, f"tuning-{tag}-{scheme}.png"))
+            context.close()
+        context, page, _ = open_page(browser, url, "panel=settings", scheme=scheme)
+        entry = page.locator("[data-touchpad-entry]")
+        expect(entry).to_be_visible(timeout=15000)
+        page.get_by_role("button", name="Touchpad", exact=True).first.click()
+        page.wait_for_timeout(900)
+        page.screenshot(path=os.path.join(out, f"settings-entry-{scheme}.png"))
+        context.close()
+    context, page, _ = open_page(browser, url, FROM_SETTINGS, viewport=(390, 844))
+    expect(view(page)).to_be_visible(timeout=15000)
+    page.wait_for_timeout(4000)
+    page.screenshot(path=os.path.join(out, "tuning-phone-light.png"))
+    context.close()
+
+
+def main() -> int:
+    flows = [
+        ("1. Settings > Hardware: Tune touchpad opens the modal, defaults; ?panel=settings&tune=touchpad", flow_settings),
+        ("2. Pointing Devices: Tune touchpad opens the modal; ?tune=touchpad too", flow_dialog),
+        ("3. both pads live, touch-down shows within ~100 ms, touches listed", flow_live),
+        ("4. dead zone 0.5 mm writes, saves, cancels the rolling tap; tap and hold times", flow_dead_zone),
+        ("5. one layout: pads, timer ring, settings below", flow_layout),
+        ("6. no touchpad, or older firmware: no tuner button", flow_hidden),
+        ("7. no animation beyond the live finger and timer", flow_no_animation),
+        ("8. layout: 390 and 1440 px, light and dark, no overflow", flow_layout_checks),
+        ("9. no layout shift within a mode over 50+ touches and 1-3 fingers, lists scroll in place (390, 1440; both modes)", flow_stable),
+        ("20. opening on built-in gestures never shows touchpad mode's layout (sampled every 20 ms)", flow_open_no_flash),
+        ("21. pads that never answer: touchpad mode's layout within 3 s, never left hidden", flow_open_no_answer),
+        ("22. unplugged in touchpad mode: the layout stays, compact, no sliders; back, the pads are asked again", flow_unplug),
+        ("19. each mode's own layout has no large empty region, and touchpad mode's lists fit a few touches, every screen scrolled (390, 1440, light and dark; both modes)", flow_filled),
+        ("10. every finger: two with the scroll-start ring and a line, three with none; listed", flow_fingers),
+        ("11. palm rejection: off, then wider than 20 mm writes and marks the resting palm", flow_palm),
+        ("12. touchpad mode: chip settings and switches absent from the modal, fingers and palms only", flow_os_mode),
+        ("13. Gestures on the card: the check (Escape, Cancel write nothing), confirm writes, Automatic at once, each mode filled", flow_mode_toggle),
+        ("14. the check fits at 390 and 1440 px, light and dark", flow_confirm_layout),
+        ("15. the mode switch writes at once with Manual Updates: no pending change, read back, no blink in Automatic", flow_mode_immediate),
+        ("16. a failed write says so and shows the board's value; palm live; a missing half; no leave-page prompt", flow_errors_and_halves),
+        ("17. v4.3.4 firmware: no mode, no palm, no fingers page read; works as before", flow_old_firmware),
+        ("18. Manual Updates: the modal's Hold Time is written at once, never queued; a failed write shows the board's value", flow_queued_then_dialog),
+    ]
+    only = os.environ.get("E2E_ONLY")
+    if only:
+        flows = [f for f in flows if f[0].split(".")[0] in only.split(",")]
+    failed = 0
+    with app_url() as url, sync_playwright() as p:
+        browser = p.chromium.launch()
+        print(f"Testing {url}")
+        for label, flow in flows:
+            started = time.time()
+            try:
+                flow(browser, url)
+                print(f"PASS {label} ({time.time() - started:.0f} s)")
+            except Exception as error:  # noqa: BLE001 - report every flow
+                failed += 1
+                lines = str(error).strip().splitlines() or [repr(error)]
+                if os.environ.get("E2E_TRACE"):
+                    import traceback
+                    lines += [l for l in traceback.format_exc().splitlines() if "touchpad_tuning_e2e.py" in l][-3:]
+                print(f"FAIL {label}\n     {lines[0]}")
+                print("     " + "\n     ".join(lines[1:12]))
+        if os.environ.get("SHOT_DIR"):
+            if not os.environ.get("SHOT_FINGERS_ONLY"):
+                shots(browser, url, os.environ["SHOT_DIR"])
+            fingers_shots(browser, url, os.environ["SHOT_DIR"])
+            print(f"screenshots in {os.environ['SHOT_DIR']}")
+        browser.close()
+    print(f"{len(flows) - failed} passed, {failed} failed")
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

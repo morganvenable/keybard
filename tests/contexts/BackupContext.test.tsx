@@ -113,11 +113,13 @@ describe('combo names on connect', () => {
         // Combo 1 was changed on another computer since that backup.
         state.isConnected = true; state.keyboard = withCombos('KC_TAB'); state.session = 2;
         render(ui());
-        await settle();
-        expect(state.keyboard?.cosmetic?.combos).toEqual({ '0': 'Dictation' });
-        const [latest] = await service.listSnapshots();
-        expect(latest.kind).toBe('connected');
-        expect(JSON.parse(await service.getSvil(latest.id)).cosmetic.combos).toEqual({ '0': 'Dictation' });
+        // Wait for the restore and the connected snapshot, not a fixed time (slow under a full run).
+        await vi.waitFor(async () => {
+            expect(state.keyboard?.cosmetic?.combos).toEqual({ '0': 'Dictation' });
+            const [latest] = await service.listSnapshots();
+            expect(latest.kind).toBe('connected');
+            expect(JSON.parse(await service.getSvil(latest.id)).cosmetic.combos).toEqual({ '0': 'Dictation' });
+        }, { timeout: 5000, interval: 25 });
     });
 
     it('changes nothing when the backup has no combo names', async () => {
@@ -126,6 +128,26 @@ describe('combo names on connect', () => {
         render(ui());
         await settle();
         expect(state.setKeyboard).not.toHaveBeenCalled();
+    });
+
+    it('backs up a name-only edit with nothing pending, and the next connect brings the name back', async () => {
+        state.isConnected = true; state.keyboard = withCombos('KC_ENTER');
+        const view = render(ui());
+        await settle();
+        // Rename combo 1 only: no board write, so nothing is pending.
+        state.keyboard = { ...withCombos('KC_ENTER'), cosmetic: { combos: { '1': 'Zoom mute' } } };
+        view.rerender(ui());
+        await act(async () => { await vi.advanceTimersByTimeAsync(EDIT_SETTLE_MS + 100); });
+        await settle();
+        const [latest] = await service.listSnapshots();
+        expect(latest).toMatchObject({ kind: 'edited', includesPending: false, pendingCount: 0 });
+        expect(JSON.parse(await service.getSvil(latest.id)).cosmetic.combos).toEqual({ '1': 'Zoom mute' });
+        view.unmount();
+        // The tab closed; the board connects again with no names of its own.
+        state.keyboard = withCombos('KC_ENTER'); state.session = 5;
+        render(ui());
+        await settle();
+        expect(state.keyboard?.cosmetic?.combos).toEqual({ '1': 'Zoom mute' });
     });
 
     it('uses only this board\'s backups', async () => {
@@ -143,5 +165,9 @@ describe('boardKeyFor', () => {
         expect(boardKeyFor(identity, board())).toBe('sval:E46498769F365934');
         expect(boardKeyFor(null, board())).toBe('uid:ABCDEF');
         expect(boardKeyFor({ ...identity, serialSource: SerialSource.None, serial: 'sval:0000000000000000' }, board())).toBe('uid:ABCDEF');
+    });
+    it('takes a random serial only where the identity region keeps it', () => {
+        expect(boardKeyFor({ ...identity, serialSource: SerialSource.Random, available: false }, board())).toBe('uid:ABCDEF');
+        expect(boardKeyFor({ ...identity, serialSource: SerialSource.Random, available: true }, board())).toBe('sval:E46498769F365934');
     });
 });

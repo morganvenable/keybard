@@ -1,5 +1,5 @@
 import type { CustomValueEntry, KeyboardInfo } from "../types/keyboard.types";
-import { ComboOptions } from "../types/keyboard.types";
+import { AltRepeatKeyOptions, ComboOptions } from "../types/keyboard.types";
 import { getClosestPresetColor } from "../utils/color-conversion";
 import { FragmentComposerService, isWidgetInstance } from "./fragment-composer.service";
 import { FragmentService } from "./fragment.service";
@@ -7,8 +7,12 @@ import { keyService } from "./key.service";
 import { activeKeycodeVersion } from '@/constants/keycode-numbering';
 import { SVALBOARD_VIAL_CUSTOM_KEYCODES, SVALBOARD_VIAL_UID } from '@/constants/svalboard-vial';
 import { KleService } from "./kle.service";
+import { isUnusableTapdanceTerm, tapdanceInUse, usableTapdanceTerm } from "@/utils/tapdance-term";
 import { isOverrideEnabled, overrideOptionsFromFile } from '@/utils/key-override';
 import { importBalls, savedBalls } from "./pointing-look.service";
+import { NOT_LAYOUT_VALUES } from "../utils/touchpad-tuning";
+import { appLayersEnabledFromSvil, appRulesFromSvil, appRulesToSvil } from "./app-rules";
+import { ruleKey } from "../utils/app-rule-keys";
 
 // Default template for KBINFO if needed (simplified from SVALBOARD)
 const DEFAULT_KB_INFO: any = {
@@ -423,6 +427,13 @@ export class FileService {
             svil.oneshot = oneshot;
         }
 
+        // App rules, from a board that has them (read, so never a guess). The app key goes with
+        // each rule Keybard knows it for, since the board keeps only the 4-byte ID.
+        if (kbinfo.app_rules) {
+            svil.app_rules = appRulesToSvil(kbinfo.app_rules);
+            svil.app_layers_enabled = kbinfo.app_layers_enabled !== false;
+        }
+
         // Save resolved fragment selections for each instance (not just user selections)
         // This captures hardware-detected, EEPROM, or user-selected fragments
         if (kbinfo.composition?.instances && kbinfo.fragments) {
@@ -509,6 +520,8 @@ export class FileService {
             for (const entry of kbinfo.custom_values) {
                 // Skip layer colors (already handled above)
                 if (entry.key.match(/^id_layer\d+_color$/)) continue;
+                // Per-board settings that aren't layout (the touchpad mode).
+                if (NOT_LAYOUT_VALUES.includes(entry.key)) continue;
                 customValues.push({
                     key: entry.key,
                     channel: entry.channel,
@@ -586,13 +599,75 @@ export class FileService {
             return { actions, mid };
         });
 
+        // Vial's Alt Repeat entries use the same option bits as Svalboard QMK
+        // (bit 3 = enabled), so they carry over as they are.
+        kbinfo.alt_repeat_key_count = vil.alt_repeat_key?.length || 0;
+        kbinfo.alt_repeat_keys = (vil.alt_repeat_key || []).map((ark: any, arkid: number) => {
+            const options = Number(ark?.options) || 0;
+            return {
+                arkid,
+                enabled: (options & AltRepeatKeyOptions.ENABLED) !== 0,
+                keycode: named(ark?.keycode ?? 'KC_NO'),
+                alt_keycode: named(ark?.alt_keycode ?? 'KC_NO'),
+                allowed_mods: Number(ark?.allowed_mods) || 0,
+                options,
+            };
+        });
+
         kbinfo.vial_proto = vil.vial_protocol || 6;
         kbinfo.settings = vil.settings;
         // A Vial tap dance with any action is on.
         kbinfo.tapdances = (vil.tap_dance || []).map((td: any[], idx: number) => {
             const [tap, hold, doubletap, taphold] = td.slice(0, 4).map(named);
-            return { idx, enabled: [tap, hold, doubletap, taphold].some(used), tap, hold, doubletap, taphold, tapping_term: td[4] };
+            return { idx, enabled: true, tap, hold, doubletap, taphold, tapping_term: usableTapdanceTerm(td[4]) };
         });
+
+        // Vial ran a tap dance's own term as stored. With a term too short to
+        // tap (0, which Vial's editor allowed), the dance finished on the next
+        // scan while the key was still down, so it always acted as its Hold key
+        // (its Tap key when Hold was empty), held for as long as the key was.
+        // Svalboard QMK reads 0 as the global term, and Keybard writes 200 ms in
+        // place of any term under 20 ms, so such a dance would start tapping.
+        // A plain key with that keycode does exactly what the dance did, so it
+        // takes the dance's place everywhere the dance was used.
+        // A slot Vial ran: anything but KC_NO. KC_TRNS ran too, and sent nothing.
+        const slotKey = (key: any): string | undefined => key === 'KC_NO' || key === -1 || key === 0 || key == null ? undefined : key === 'KC_TRNS' ? 'KC_NO' : key;
+        const holdOnly: Array<{ index: number; term: number; keycode: string }> = [];
+        const inert: Array<{ index: number; term: number }> = [];
+        // A macro presses and releases a key with no scan between, so a macro
+        // that used one of these dances got its Tap key (nothing without one).
+        const macroNames = new Map<string, string>();
+        (vil.tap_dance || []).forEach((td: any[], index: number) => {
+            const entry = kbinfo.tapdances![index];
+            const term = td?.[4];
+            if (typeof term !== 'number' || !isUnusableTapdanceTerm(term) || !tapdanceInUse(entry)) return;
+            const keycode = slotKey(entry.hold) ?? slotKey(entry.tap);
+            if (!keycode) { inert.push({ index, term }); return; }
+            holdOnly.push({ index, term, keycode });
+            macroNames.set(`TD(${index})`, slotKey(entry.tap) ?? 'KC_NO');
+        });
+        // A dance whose key is another such dance acts as that dance's key.
+        const direct = new Map(holdOnly.map(({ index, keycode }) => [`TD(${index})`, keycode]));
+        for (const item of holdOnly) {
+            for (let hops = 0; direct.has(item.keycode) && hops < holdOnly.length; hops++) item.keycode = direct.get(item.keycode)!;
+        }
+        const holdOnlyNames = new Map(holdOnly.map(({ index, keycode }) => [`TD(${index})`, keycode]));
+        const resolved = (key: any): any => typeof key === 'string' && holdOnlyNames.has(key) ? holdOnlyNames.get(key) : key;
+        const holdOnlyCodes = new Map(holdOnly.map(({ index, keycode }) => [keyService.parse(`TD(${index})`), keyService.parse(keycode)]));
+        // A combo, override or Alt Repeat entry that started from the dance now
+        // starts from its key, so any other key that sends it starts it too.
+        const widened: Array<{ kind: 'combo' | 'override' | 'alt_repeat'; index: number; tapdance: number; keycode: string }> = [];
+        const input = (kind: 'combo' | 'override' | 'alt_repeat', index: number, key: any): any => {
+            const out = resolved(key);
+            if (out !== key) widened.push({ kind, index, tapdance: Number(String(key).slice(3, -1)), keycode: out });
+            return out;
+        };
+        kbinfo.combos!.forEach((combo, i) => { combo.keys = combo.keys.map(key => input('combo', i, key)); combo.output = resolved(combo.output); });
+        for (const td of kbinfo.tapdances!) for (const slot of ['tap', 'hold', 'doubletap', 'taphold'] as const) td[slot] = resolved(td[slot]);
+        kbinfo.key_overrides!.forEach((ko, i) => { ko.trigger = input('override', i, ko.trigger); ko.replacement = resolved(ko.replacement); });
+        kbinfo.alt_repeat_keys!.forEach((ark, i) => { ark.keycode = input('alt_repeat', i, ark.keycode); ark.alt_keycode = resolved(ark.alt_keycode); });
+        const inMacro = (key: any): any => typeof key === 'string' && macroNames.has(key) ? macroNames.get(key) : key;
+        for (const macro of kbinfo.macros!) macro.actions = macro.actions.map(action => ['tap', 'down', 'up'].includes(action[0]) ? [action[0], inMacro(action[1])] as typeof action : action);
 
         // vil.layout is [layer][row][col]; -1 marks an unused position.
         const km: number[][] = [];
@@ -609,8 +684,9 @@ export class FileService {
                 km.push([]);
                 for (let r = 0; r < rows; r++) {
                     for (let c = 0; c < cols; c++) {
-                        const keyStr = named(vil.layout[l][r][c]);
-                        km[l][(r * cols) + c] = keyStr === -1 ? 0 : typeof keyStr === 'string' ? keyService.parse(keyStr) : keyStr;
+                        const keyStr = resolved(named(vil.layout[l][r][c]));
+                        const code = keyStr === -1 ? 0 : typeof keyStr === 'string' ? keyService.parse(keyStr) : keyStr;
+                        km[l][(r * cols) + c] = holdOnlyCodes.get(code) ?? code;
                         if (l === 0) {
                             keylayout.push({ x: c, y: r, w: 1, h: 1, label: "", matrix: [(r * cols) + c] });
                         }
@@ -621,7 +697,7 @@ export class FileService {
         kbinfo.keymap = km;
         (kbinfo as any).keylayout = keylayout;
         kbinfo.kbid = '' + vil.uid;
-        kbinfo.vial_import = { svalboard, unassigned_custom_keycodes: unassigned, foreign_custom_keycodes: foreign };
+        kbinfo.vial_import = { svalboard, unassigned_custom_keycodes: unassigned, foreign_custom_keycodes: foreign, hold_only_tapdances: holdOnly, inert_tapdances: inert, widened_inputs: widened };
 
         return kbinfo;
     }
@@ -636,6 +712,14 @@ export class FileService {
         // Store protocol versions
         kbinfo.svil_proto = svil.sval_protocol || svil.svil_protocol || svil.viable_protocol || 1; // viable_protocol: legacy .viable files
         kbinfo.via_proto = svil.via_protocol || 12;
+
+        // A Svalboard layout names Svalboard's own keys (SV_SNIPER_3). A connected
+        // Svalboard registers them from its definition; with none, take them from
+        // the built-in list, which keeps the firmware's positions (QK_USER_0 on).
+        // JSON parsing rounds the 64-bit UID, so compare it at that precision.
+        if (Number(svil.uid) === Number(SVALBOARD_VIAL_UID)) {
+            keyService.registerKnownCustomKeycodes(SVALBOARD_VIAL_CUSTOM_KEYCODES);
+        }
 
         // Update counts from data
         kbinfo.key_override_count = svil.key_override?.length || 0;
@@ -687,12 +771,13 @@ export class FileService {
         // Keep tap/hold/doubletap/taphold as strings (that's what the UI expects)
         kbinfo.tapdances = (svil.tap_dance || []).map((td: any, tdid: number) => ({
             idx: tdid,
-            enabled: td.on !== false,
+            // Tap dances are always on, and a term below the minimum breaks one.
+            enabled: true,
             tap: td.on_tap || 'KC_NO',
             hold: td.on_hold || 'KC_NO',
             doubletap: td.on_double_tap || 'KC_NO',
             taphold: td.on_tap_hold || 'KC_NO',
-            tapping_term: td.tapping_term ?? 200,
+            tapping_term: usableTapdanceTerm(td.tapping_term),
         }));
 
         // Convert alt repeat keys (Svil-specific)
@@ -723,6 +808,13 @@ export class FileService {
         }
 
         kbinfo.settings = svil.settings || {};
+
+        // App rules: absent in files from boards without them, so nothing is imported then.
+        const appRules = appRulesFromSvil(svil.app_rules);
+        if (appRules) {
+            kbinfo.app_rules = appRules.map((rule) => (rule.key ? rule : { ...rule, key: ruleKey(rule) }));
+            kbinfo.app_layers_enabled = appLayersEnabledFromSvil(svil.app_layers_enabled);
+        }
 
         // Convert layout to keymap
         const km: number[][] = [];

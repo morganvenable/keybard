@@ -45,7 +45,9 @@ const selectKey = (col: number) => {
     binding.selectedTarget = { type: 'keyboard', layer: 0, row: 0, col };
 };
 
-describe('BasicKeyboards: Left/Right modifier toggle', () => {
+// These cases take 3-4 s each in a full parallel run, close to vitest's
+// 5 s default, and timed out once in npm run pre-pr.
+describe('BasicKeyboards: Left/Right modifier toggle', { timeout: 20000 }, () => {
     beforeEach(() => {
         layoutSettings.layoutMode = 'sidebar';
         binding.selectedTarget = null;
@@ -126,5 +128,15 @@ describe('MouseKeysSection: Left/Right modifier toggle', () => {
         expect(keycodes()).toContain('LGUI(KC_BTN1)');
         fireEvent.click(sideButton('R'));
         expect(keycodes()).toContain('RGUI(KC_BTN1)');
+    });
+});
+
+describe('BasicKeyboards: More keys', () => {
+    it.each(['sidebar', 'bottombar'] as const)('offers the locking keys in %s mode', (mode) => {
+        layoutSettings.layoutMode = mode;
+        render(<BasicKeyboards />);
+        const more = screen.getByTestId('keyboard-more-keys');
+        const codes = Array.from(more.querySelectorAll('[data-testid="key"]')).map((el) => el.getAttribute('data-keycode'));
+        expect(codes).toEqual(['KC_LCAP', 'KC_LNUM', 'KC_LSCR']);
     });
 });

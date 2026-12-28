@@ -4,18 +4,19 @@ import { svalService } from "../services/sval.service";
 
 import { fileService } from "../services/file.service";
 import { keyService } from "../services/key.service";
-import { qmkService } from "../services/qmk.service";
 import { SvilUSB, usbInstance } from "../services/usb.service";
-import { customValueService } from "../services/custom-value.service";
-import { getClosestPresetColor } from "../utils/color-conversion";
+import { readBoard } from "../services/board-read";
 import type { KeyboardInfo } from "../types/keyboard.types";
 import { seedComboNames } from "../utils/combo-names";
+import { boardStoresComboNames } from "@/utils/combo-name-storage";
 import { recallComboNames, rememberComboNames } from "../utils/combo-name-memory";
 import type { KeyBlockWriter } from "../services/changes.service";
 import { PARANOID, userIsLooking } from "../lib/paranoid";
+import { matrixTesterOpen } from "../lib/matrix-tester-lock";
 import { LinuxHidAccessError } from "../utils/linux-hid-access";
 import { UnsupportedFirmwareError, type UnsupportedFirmwareInfo } from "../utils/unsupported-firmware";
 import { RAW_HID_USAGES } from "../services/hid-report";
+import { usePointingDetection } from "../hooks/usePointingDetection";
 
 interface KeyboardContextType {
     keyboard: KeyboardInfo | null;
@@ -24,6 +25,12 @@ interface KeyboardContextType {
     resetToOriginal: () => void;
     markAsSaved: (confirmed?: KeyboardInfo | null) => void;
     getKeyboardSnapshot: () => KeyboardInfo | null;
+    /**
+     * Board state, not an edit: the patch goes into the draft and the copy
+     * loaded from the board alike, so it is never an unsaved change, Discard
+     * never reverts it and leaving the page doesn't warn about it.
+     */
+    applyBoardState: (patch: (kb: KeyboardInfo) => KeyboardInfo) => void;
     connectionSessionId: number;
     connectionState: "idle" | "connecting" | "loading" | "connected" | "offline" | "error";
     connectionError: string | null;
@@ -44,7 +51,12 @@ interface KeyboardContextType {
     loadedFrom: string | null;
     connect: (filters?: HIDDeviceFilter[]) => Promise<boolean>;
     /** Open an already-permitted device (from listPermittedDevices) without the chooser. */
-    connectDevice: (device: HIDDevice) => Promise<boolean>;
+    /**
+     * Connect a permitted device. `discardEdits`: a firmware update's own reconnect, whose
+     * backup already holds the layout; it never asks "discard your edits?" (a native
+     * confirm that would freeze the page mid-update).
+     */
+    connectDevice: (device: HIDDevice, options?: { discardEdits?: boolean }) => Promise<boolean>;
     disconnect: () => Promise<void>;
     loadKeyboard: () => Promise<void>;
     loadFromFile: (file: File, source?: "file" | "demo") => Promise<boolean>;
@@ -52,21 +64,24 @@ interface KeyboardContextType {
     /** Writes runs of keycodes a message at a time; null unless a keyboard is connected and loaded. */
     getKeyBlockWriter: () => KeyBlockWriter | null;
     pollMatrix: () => Promise<boolean[][]>;
-    lastHeartbeat: number;
     activeLayerIndex: number | null;
     /** The board's default layer, when it reports one. */
     defaultLayerIndex: number | null;
 }
 
+/** Layer-state polls in a row that may fail before the layer shown is cleared as no longer known. */
+export const LAYER_POLL_MAX_ERRORS = 3;
+
 const serializeDraft = (value: unknown) => JSON.stringify(value, (_key, item) => item instanceof Map ? { __map: [...item.entries()] } : item);
 
 /**
- * The draft compared against the board. On a connected board, combo names are
- * saved by local backups, never by Apply, so they are not an unsaved edit there.
- * In an offline layout they are: only an export keeps them.
+ * The draft compared against the board. On a connected board whose firmware
+ * doesn't store combo names, they are saved by local backups, never by Apply,
+ * so they are not an unsaved edit there. On firmware that stores them, and in
+ * an offline layout, they are.
  */
 export const draftOf = (kb: KeyboardInfo | null, connected: boolean) => {
-    if (!connected || !kb?.cosmetic?.combos) return serializeDraft(kb);
+    if (!connected || !kb?.cosmetic?.combos || boardStoresComboNames(kb)) return serializeDraft(kb);
     const { combos: _names, ...cosmetic } = kb.cosmetic;
     return serializeDraft({ ...kb, cosmetic });
 };
@@ -123,6 +138,8 @@ export const KeyboardProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         rememberComboNames(previous, keyboard);
     }, [keyboard]);
     const [connectionSessionId, setConnectionSessionId] = useState(0);
+    // Counts loads from the board, so late pointing detection starts over on each.
+    const [boardLoad, setBoardLoad] = useState(0);
     const sessionRef = useRef(0);
     // Keymap dimensions as the connected board reported them, for the session that read them.
     const deviceKeymapRef = useRef<{ session: number; layers: number; rows: number; cols: number } | null>(null);
@@ -146,9 +163,11 @@ export const KeyboardProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     }, []);
     const [loadedFrom, setLoadedFrom] = useState<string | null>(null);
     const [isImporting, setIsImporting] = useState(false);
-    const [lastHeartbeat, setLastHeartbeat] = useState<number>(0);
     const [activeLayerIndex, setActiveLayerIndex] = useState<number | null>(null);
     const [defaultLayerIndex, setDefaultLayerIndex] = useState<number | null>(null);
+    const activeLayerRef = useRef<number | null>(null);
+    const layerPollErrorsRef = useRef(0);
+    const defaultLayerRef = useRef<number | null>(null);
     const isWebHIDSupported = KeyboardService.isWebHIDSupported();
 
     // Tracks the in-flight loadKeyboard promise. Multiple components mounted
@@ -204,7 +223,7 @@ export const KeyboardProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     // separate connection, so a board Keybard can't use leaves whatever is being
     // edited (an offline draft, or another connected board) exactly as it was,
     // and only a usable board gets as far as the "discard your edits?" prompt.
-    const switchTo = useCallback(async (device: HIDDevice) => {
+    const switchTo = useCallback(async (device: HIDDevice, options?: { discardEdits?: boolean }) => {
         setConnectionError(null);
         setConnectionFix(null);
         setConnectionFirmware(null);
@@ -220,7 +239,7 @@ export const KeyboardProvider: React.FC<{ children: React.ReactNode }> = ({ chil
                 return false;
             }
         }
-        if (!confirmTargetChange()) return false;
+        if (!options?.discardEdits && !confirmTargetChange()) return false;
         setConnectionState("connecting");
         let release: ((discardPending?: boolean) => void) | undefined;
         let changed = false;
@@ -279,76 +298,26 @@ export const KeyboardProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         setConnectionState("loading");
         const loadPromise = (async () => {
             try {
-                const kbinfo: KeyboardInfo = {
-                    rows: 0,
-                    cols: 0,
-                };
-                await keyboardService.init(kbinfo);
-                const loadedInfo = await keyboardService.load(kbinfo);
-
-                // Load QMK settings
-                console.log("[KeyboardContext] About to load QMK settings...");
-                try {
-                    await qmkService.get(loadedInfo);
-                    console.log("[KeyboardContext] QMK settings loaded:", loadedInfo.settings);
-                } catch (error) {
-                    console.warn("Failed to load QMK settings:", error);
-                }
-
-                // Load layer colors from keyboard using VIA custom values
-                console.log("[KeyboardContext] Loading layer colors from keyboard...");
-                try {
-                    const layerColors = await usbInstance.getAllLayerColors();
-                    // Convert to format with val (brightness) - default to max
-                    loadedInfo.layer_colors = layerColors.map(c => ({
-                        hue: c.hue,
-                        sat: c.sat,
-                        val: 255
-                    }));
-                    console.log("[KeyboardContext] Layer colors loaded:", loadedInfo.layer_colors);
-
-                    // Also update cosmetic.layer_colors with the closest preset color names
-                    // This is needed for the keyboard display to show correct colors
-                    if (!loadedInfo.cosmetic) {
-                        loadedInfo.cosmetic = { layer: {}, layer_colors: {} };
-                    }
-                    if (!loadedInfo.cosmetic.layer_colors) {
-                        loadedInfo.cosmetic.layer_colors = {};
-                    }
-                    layerColors.forEach((c, idx) => {
-                        const presetName = getClosestPresetColor(c.hue, c.sat, 255);
-                        loadedInfo.cosmetic!.layer_colors![idx.toString()] = presetName;
-                    });
-                    console.log("[KeyboardContext] Cosmetic layer colors:", loadedInfo.cosmetic.layer_colors);
-                } catch (error) {
-                    console.warn("Failed to load layer colors:", error);
-                }
-
-                // Load all VIA3 custom values (DPI, scroll mode, automouse, etc.)
-                if (loadedInfo.menus) {
-                    console.log("[KeyboardContext] Loading VIA3 custom values from keyboard...");
-                    try {
-                        // Drop any values cached from a previous connect so a stale
-                        // reading can't survive a reconnect within the same page session.
-                        customValueService.clearCache();
-                        loadedInfo.custom_values = await customValueService.loadAllMenuValues(loadedInfo.menus);
-                        console.log("[KeyboardContext] Custom values loaded:", loadedInfo.custom_values.length, "entries");
-                    } catch (error) {
-                        console.warn("Failed to load custom values:", error);
-                    }
-                }
+                const loadedInfo = await readBoard();
 
                 if (session !== sessionRef.current) return;
-                // A reload of the same board keeps its combo names (they are not
-                // on the board) for the combos that did not change.
-                if (deviceKeymapRef.current?.session === session) {
-                    const names = seedComboNames(keyboardRef.current, loadedInfo);
-                    if (names) loadedInfo.cosmetic = { ...loadedInfo.cosmetic, combos: names };
-                }
-                // Names remembered in this browser fill in the combos that have none.
-                loadedInfo.cosmetic = recallComboNames(loadedInfo).cosmetic;
+                // Combo names Keybard kept for this board: the ones of a reload of
+                // the same board (for the combos that did not change), then the
+                // ones remembered in this browser, for combos that have none.
+                const keptNames = (kb: KeyboardInfo) => {
+                    let named = kb;
+                    if (deviceKeymapRef.current?.session === session) {
+                        const names = seedComboNames(keyboardRef.current, named);
+                        if (names) named = { ...named, cosmetic: { ...named.cosmetic, combos: names } };
+                    }
+                    return recallComboNames(named);
+                };
+                // Older firmware: the names live in Keybard, and the board state includes them.
+                // Firmware that stores them: only the board's names, never Keybard's.
+                if (!boardStoresComboNames(loadedInfo)) loadedInfo.cosmetic = keptNames(loadedInfo).cosmetic;
                 loadedLayoutRef.current = loadedInfo;
                 setKeyboard(loadedInfo);
+                setBoardLoad((n) => n + 1);
                 setConnectionState("connected");
                 setConnectionError(null);
                 setConnectionFirmware(null);
@@ -458,32 +427,52 @@ export const KeyboardProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
     const pollMatrix = useCallback(async () => {
         if (!keyboard || !isConnected) return [];
-        const result = await keyboardService.pollMatrix(keyboard);
-        setLastHeartbeat(Date.now());
-        return result;
+        // No state is set here: a poll runs many times a second, and every
+        // useKeyboard consumer would render again for each one.
+        return keyboardService.pollMatrix(keyboard);
     }, [keyboard, isConnected]);
 
     useEffect(() => {
         let isActive = true;
         let timeoutId: number | undefined;
+        // Polls in a row that failed (kept across draft edits, which restart this effect). After
+        // LAYER_POLL_MAX_ERRORS the layer shown is no longer the board's: it is cleared (not
+        // known) until a poll answers again.
+        const forget = () => {
+            if (activeLayerRef.current === null && defaultLayerRef.current === null) return;
+            activeLayerRef.current = null;
+            defaultLayerRef.current = null;
+            setActiveLayerIndex(null);
+            setDefaultLayerIndex(null);
+        };
 
         const pollLayerState = async () => {
             if (!isActive) return;
             if (PARANOID && !userIsLooking()) {
                 // Paranoid: don't watch the board while Keybard isn't in front of you.
+            } else if (matrixTesterOpen()) {
+                // The matrix tester has the link to itself: its reads never wait behind this poll.
             } else if (isConnected && keyboard && usbInstance.getDeviceName()) {
                 try {
                     const { active, defaultLayer } = await keyboardService.getLayerIndexes(keyboard);
-                    if (isActive) {
+                    layerPollErrorsRef.current = 0;
+                    // Set only on a change: the poll runs about 8 times a second, and even an
+                    // unchanged value makes React render and commit again.
+                    if (isActive && active !== activeLayerRef.current) {
+                        activeLayerRef.current = active;
                         setActiveLayerIndex(active);
+                    }
+                    if (isActive && defaultLayer !== defaultLayerRef.current) {
+                        defaultLayerRef.current = defaultLayer;
                         setDefaultLayerIndex(defaultLayer);
                     }
                 } catch (error) {
                     console.warn("Layer state polling error:", error);
+                    layerPollErrorsRef.current++;
+                    if (isActive && layerPollErrorsRef.current >= LAYER_POLL_MAX_ERRORS) forget();
                 }
             } else if (isActive) {
-                setActiveLayerIndex(null);
-                setDefaultLayerIndex(null);
+                forget();
             }
 
             if (isActive) {
@@ -501,11 +490,28 @@ export const KeyboardProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         };
     }, [isConnected, keyboard]);
 
+    // Board state (a pointing module the board finds after connect, a setting written to
+    // the board at once): into the draft and the loaded copy alike, never an unsaved edit.
+    const applyBoardState = useCallback((patch: (kb: KeyboardInfo) => KeyboardInfo) => {
+        const current = keyboardRef.current;
+        if (!current) return;
+        const next = patch(current);
+        if (loadedLayoutRef.current === current) loadedLayoutRef.current = next;
+        setKeyboard(next);
+        setOriginalKeyboard((original) => original ? patch(original) : original);
+    }, [setKeyboard]);
+    usePointingDetection({
+        connected: isConnected && connectionState === "connected",
+        boardLoad,
+        getKeyboard: () => keyboardRef.current,
+        apply: applyBoardState,
+    });
+
     // Reset keyboard to original state (used by revert)
     const resetToOriginal = useCallback(() => {
         if (originalKeyboard) {
-            // Combo names on a connected board are not part of what Apply reverts.
-            const names = isConnected ? keyboardRef.current?.cosmetic?.combos : undefined;
+            // Combo names kept only in Keybard are not part of what Apply reverts.
+            const names = isConnected && !boardStoresComboNames(originalKeyboard) ? keyboardRef.current?.cosmetic?.combos : undefined;
             const reverted = structuredClone(originalKeyboard);
             if (names) reverted.cosmetic = { ...reverted.cosmetic, combos: names };
             setKeyboard(reverted);
@@ -531,13 +537,16 @@ export const KeyboardProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         return () => window.removeEventListener("beforeunload", warn);
     }, [hasUnsavedChanges]);
 
-    const value: KeyboardContextType = {
+    const connected = isConnected && connectionState === "connected";
+    // Memoized, so a render of the provider that changes nothing doesn't render every consumer.
+    const value: KeyboardContextType = React.useMemo(() => ({
         keyboard,
         setKeyboard,
         originalKeyboard,
         resetToOriginal,
         markAsSaved,
         getKeyboardSnapshot,
+        applyBoardState,
         connectionState,
         connectionError,
         connectionFix,
@@ -548,7 +557,7 @@ export const KeyboardProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         isChangingTarget,
         runDeviceMaintenance,
         hasUnsavedChanges,
-        isConnected: isConnected && connectionState === "connected",
+        isConnected: connected,
         isWebHIDSupported,
         isImporting,
         setIsImporting,
@@ -561,10 +570,15 @@ export const KeyboardProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         updateKey,
         getKeyBlockWriter,
         pollMatrix,
-        lastHeartbeat,
         activeLayerIndex,
         defaultLayerIndex,
-    };
+    }), [
+        keyboard, setKeyboard, originalKeyboard, resetToOriginal, markAsSaved, getKeyboardSnapshot, applyBoardState, connectionState,
+        connectionError, connectionFix, connectionFirmware, dismissConnectionError, connectionSessionId,
+        registerTargetChangeGuard, isChangingTarget, runDeviceMaintenance, hasUnsavedChanges, connected,
+        isWebHIDSupported, isImporting, setIsImporting, loadedFrom, connect, connectDevice, disconnect, loadKeyboard,
+        loadFromFile, updateKey, getKeyBlockWriter, pollMatrix, activeLayerIndex, defaultLayerIndex,
+    ]);
 
     return <KeyboardContext.Provider value={value}>{children}</KeyboardContext.Provider>;
 };

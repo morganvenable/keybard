@@ -7,6 +7,7 @@ import { identityService, SerialSource, type IdentityInfo } from "@/services/ide
 import { folderPickerSupported, getBackupService, type BackupService, type FolderStatus, type SnapshotKind, type SnapshotMeta } from "@/services/backup/backup.service";
 import type { KeyboardInfo } from "@/types/keyboard.types";
 import { comboNamesFromSvil, seedComboNames } from "@/utils/combo-names";
+import { boardStoresComboNames } from "@/utils/combo-name-storage";
 
 /** Wait this long after the last edit before saving an "edited" snapshot. */
 export const EDIT_SETTLE_MS = 10_000;
@@ -38,13 +39,19 @@ const NO_FOLDER: FolderStatus = { state: "none", name: null, error: null };
 
 /** The persistent serial when the firmware has one, otherwise the keyboard UID. */
 export function boardKeyFor(identity: IdentityInfo | null, keyboard: KeyboardInfo): string | null {
-    if (identity && identity.serialSource !== SerialSource.None && !/^sval:0+$/.test(identity.serial)) return identity.serial;
+    // A random serial lasts only where the identity region keeps it; otherwise it changes every boot.
+    const lasting = identity && !(identity.serialSource === SerialSource.Random && !identity.available);
+    if (identity && lasting && identity.serialSource !== SerialSource.None && !/^sval:0+$/.test(identity.serial)) return identity.serial;
     if (keyboard.kbid) return `uid:${keyboard.kbid.toUpperCase()}`;
     return null;
 }
 
-/** Names from the board's latest backup that still fit its combos, or null. Never throws. */
+/**
+ * Names from the board's latest backup that still fit its combos, or null. Never
+ * throws. A board whose firmware stores combo names keeps its own (or none).
+ */
 async function restoreComboNames(service: BackupService, boardKey: string, loaded: KeyboardInfo): Promise<Record<string, string> | null> {
+    if (boardStoresComboNames(loaded)) return null;
     try {
         const latest = (await service.listSnapshots()).find(s => s.boardKey === boardKey);
         if (!latest) return null;

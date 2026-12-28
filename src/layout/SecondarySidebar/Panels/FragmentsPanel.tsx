@@ -7,6 +7,9 @@ import { useKeyboard } from "@/contexts/KeyboardContext";
 import { isWidgetInstance } from "@/services/fragment-composer.service";
 import { keyboardService } from "@/services/keyboard.service";
 import type { FragmentInstance, KeyboardInfo } from "@/types/keyboard.types";
+import { Button } from "@/components/ui/button";
+import { openTouchpadTuning } from "@/components/touchpad-tuning/tuning-open";
+import { openTrackballSensor } from "@/components/trackball-sensor/trackball-open";
 import { PointingBallPicker } from "@/components/pointing-viz/PointingBallPicker";
 
 /**
@@ -31,6 +34,9 @@ function safeMapGet<K extends string | number, V>(
  * 6-key on index and pinky and 5-key on middle and ring.
  */
 type FragmentPreset = "default" | "six" | "fang";
+
+/** A cluster drawn as the definition's default because the connected board reported none. */
+const DEFAULT_NOT_REPORTED = "Default (not reported by the keyboard)";
 
 const PRESETS: Array<{ preset: FragmentPreset; label: string; description: string }> = [
     { preset: "default", label: "Default", description: "Restore default hardware selections" },
@@ -254,6 +260,9 @@ const FragmentsPanel: React.FC = () => {
             const hwDetected = hwFragmentId !== undefined && hwFragmentId !== 0xff;
             const hwFragmentName = hwDetected ? fragmentService.getFragmentNameById(keyboard, hwFragmentId) : undefined;
             const value = hwFragmentName ? fragmentService.getFragmentDisplayName(keyboard, hwFragmentName) : "Detecting";
+            // "Auto-detected" only for a real module: never on "Detecting", no module, or an unidentified one.
+            const module = hwFragmentName ? keyboard.fragments?.[hwFragmentName]?.widget?.module : undefined;
+            const found = module === "trackball" || module === "touchpad" || module === "trackpoint";
             const label = formatInstanceLabel(fragmentService.getInstanceDisplayName(instance.id));
             return (
                 <div
@@ -263,7 +272,7 @@ const FragmentsPanel: React.FC = () => {
                 >
                     <div className="flex flex-col items-start gap-1 shrink-0 w-[100px]">
                         <Label className="text-sm font-medium">{label}</Label>
-                        {hwFragmentName && <span className="text-xs text-amber-600 dark:text-amber-400">Auto-detected</span>}
+                        {found && <span className="text-xs text-amber-600 dark:text-amber-400">Auto-detected</span>}
                     </div>
                     <div
                         role="status"
@@ -272,6 +281,8 @@ const FragmentsPanel: React.FC = () => {
                     >
                         {value}
                     </div>
+                    {module === "touchpad" && <Button variant="outline" size="sm" onClick={openTouchpadTuning} data-tuner="touchpad">Tune touchpad</Button>}
+                    {module === "trackball" && <Button variant="outline" size="sm" onClick={openTrackballSensor} data-tuner="trackball">Trackball sensors</Button>}
                 </div>
             );
         });
@@ -337,6 +348,9 @@ const FragmentsPanel: React.FC = () => {
                                     ? `Auto-detected: ${hwDisplayName}`
                                     : `Detected: ${hwDisplayName}`;
                             }
+                            // Nothing said which one the board has: the default is drawn, and labeled as such.
+                            const isDefault = !statusText && fragmentService.resolveFragmentWithSource(keyboard, idx, instance).source === "default";
+                            if (isDefault) statusText = isConnected ? DEFAULT_NOT_REPORTED : "Default";
 
                             return (
                                 <div
@@ -348,7 +362,7 @@ const FragmentsPanel: React.FC = () => {
                                             {instanceDisplayName}
                                         </Label>
                                         {statusText && (
-                                            <span className={`text-xs ${isLocked ? 'text-amber-600 dark:text-amber-400' : 'text-blue-600 dark:text-blue-400'}`}>
+                                            <span className={`text-xs ${isDefault ? 'text-muted-foreground' : isLocked ? 'text-amber-600 dark:text-amber-400' : 'text-blue-600 dark:text-blue-400'}`}>
                                                 {statusText}
                                             </span>
                                         )}
@@ -407,6 +421,9 @@ const FragmentsPanel: React.FC = () => {
                                     ? `Auto-detected: ${hwDisplayName}`
                                     : `Detected: ${hwDisplayName}`;
                             }
+                            // Nothing said which one the board has: the default is drawn, and labeled as such.
+                            const isDefault = !statusText && fragmentService.resolveFragmentWithSource(keyboard, idx, instance).source === "default";
+                            if (isDefault) statusText = isConnected ? DEFAULT_NOT_REPORTED : "Default";
 
                             return (
                                 <div
@@ -418,7 +435,7 @@ const FragmentsPanel: React.FC = () => {
                                             {instanceDisplayName}
                                         </Label>
                                         {statusText && (
-                                            <span className={`text-xs ${isLocked ? 'text-amber-600 dark:text-amber-400' : 'text-blue-600 dark:text-blue-400'}`}>
+                                            <span className={`text-xs ${isDefault ? 'text-muted-foreground' : isLocked ? 'text-amber-600 dark:text-amber-400' : 'text-blue-600 dark:text-blue-400'}`}>
                                                 {statusText}
                                             </span>
                                         )}
@@ -474,6 +491,9 @@ const FragmentsPanel: React.FC = () => {
                             ? `Auto-detected: ${hwDisplayName}`
                             : `Detected: ${hwDisplayName}`;
                     }
+                    // Nothing said which one the board has: the default is drawn, and labeled as such.
+                    const isDefault = !statusText && fragmentService.resolveFragmentWithSource(keyboard, idx, instance).source === "default";
+                    if (isDefault) statusText = isConnected ? DEFAULT_NOT_REPORTED : "Default";
 
                     return (
                         <div
@@ -485,7 +505,7 @@ const FragmentsPanel: React.FC = () => {
                                     {instanceDisplayName}
                                 </Label>
                                 {statusText && (
-                                    <span className={`text-xs ${isLocked ? 'text-amber-600 dark:text-amber-400' : 'text-blue-600 dark:text-blue-400'}`}>
+                                    <span className={`text-xs ${isDefault ? 'text-muted-foreground' : isLocked ? 'text-amber-600 dark:text-amber-400' : 'text-blue-600 dark:text-blue-400'}`}>
                                         {statusText}
                                     </span>
                                 )}

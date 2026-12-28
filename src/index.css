@@ -69,6 +69,14 @@
     --color-kb-scrim: var(--kb-scrim);
     --color-kb-back-highlight: var(--kb-back-highlight);
     --color-kb-back-highlight-fg: var(--kb-back-highlight-fg);
+    --color-kb-warn-ink: var(--kb-warn-ink);
+    --color-kb-warn-bg: var(--kb-warn-bg);
+    --color-kb-touch-tap: var(--kb-touch-tap);
+    --color-kb-touch-hold: var(--kb-touch-hold);
+    --color-kb-touch-cancel: var(--kb-touch-cancel);
+    --color-kb-confirm: var(--kb-confirm);
+    --color-kb-chart-left: var(--kb-chart-left);
+    --color-kb-chart-right: var(--kb-chart-right);
 }
 
 :root {
@@ -89,6 +97,10 @@
     --kb-pointing-pill-fg: var(--kb-active-fg);
     --kb-pointing-host-pill-bg: rgba(255, 255, 255, 0.94);
     --kb-pointing-host-pill-fg: #111214;
+    /* Velocity Scroll's speed arrow and arc (new; the brand green, beside the brand tokens).
+       It sits on a dark bed, so one value reads on every ball, the pad and both themes. */
+    --kb-pointing-velocity: #099e7c;
+    --kb-pointing-host-velocity: #099e7c;
     /* Underslung combo editor card (new; sits beside the brand tokens). */
     --kb-combo-editor-border: #d6d7d8;
     --kb-combo-editor-shadow: 0 6px 24px rgba(0, 0, 0, 0.14);
@@ -123,10 +135,26 @@
     /* Back arrow highlight when a click lands under the spotlight (new; the brand green, beside the brand tokens). */
     --kb-back-highlight: #099e7c;
     --kb-back-highlight-fg: #ffffff;
+    /* Firmware: a check that warns or fails, as text and its box; the keys to press while the light blinks blue. */
+    --kb-warn-ink: #a35f00;
+    --kb-warn-bg: #fff4e0;
+    --kb-confirm: #2563eb;
+    /* Line charts: one color per hand. */
+    --kb-chart-left: #2b5fd9;
+    --kb-chart-right: #c0392b;
     /* Translucent tones of the highlight, as plain values: color-mix() inside
        @keyframes falls back to the solid color after the CSS build. */
     --kb-back-highlight-soft: rgb(9 158 124 / 0.22);
     --kb-back-highlight-ring: rgb(9 158 124 / 0.85);
+    /* Touchpad tuning view (new; beside the brand tokens): the pad, the finger, its dead zone,
+       the tap window and the hold threshold, and the marks for a click and a cancel. */
+    --kb-touch-pad: #f3f4f5;
+    --kb-touch-edge: #b9bcc0;
+    --kb-touch-finger: #111214;
+    --kb-touch-zone: #6b7079;
+    --kb-touch-tap: #099e7c;
+    --kb-touch-hold: #2563eb;
+    --kb-touch-cancel: #dc2626;
     /* Pinned side-panel editor cues (new; beside the brand tokens, owner review: ?pinCue=). */
     --kb-pin-shadow: 0 10px 14px -10px rgb(0 0 0 / 0.28);
     --kb-pin-divider: #d6d7d8;
@@ -220,8 +248,20 @@
     --kb-spot-rail-fg-tint: #a3a6ab;
     --kb-back-highlight: #0bb48d;
     --kb-back-highlight-fg: #ffffff;
+    --kb-warn-ink: #f5a524;
+    --kb-warn-bg: #2f2410;
+    --kb-confirm: #6ea8ff;
+    --kb-chart-left: #6ea8ff;
+    --kb-chart-right: #ff8a7a;
     --kb-back-highlight-soft: rgb(11 180 141 / 0.22);
     --kb-back-highlight-ring: rgb(11 180 141 / 0.85);
+    --kb-touch-pad: #24262a;
+    --kb-touch-edge: #5a5e65;
+    --kb-touch-finger: #f1f2f2;
+    --kb-touch-zone: #a3a6ab;
+    --kb-touch-tap: #0bb48d;
+    --kb-touch-hold: #6ea8ff;
+    --kb-touch-cancel: #f87171;
     --kb-pin-shadow: 0 10px 14px -10px rgb(0 0 0 / 0.7);
     --kb-pin-divider: #3a3d42;
     --kb-pin-zone: #232528;
@@ -402,6 +442,15 @@ html.dark {
 
     body {
         @apply bg-kb-gray text-foreground;
+    }
+
+    /* A native select's open list: options inherit the select's text color (light in dark mode), and a
+       select with a transparent background leaves the list white in Chromium, so light text on white.
+       Every option gets the popover colors, the same ones the app's own menus use. */
+    select option,
+    select optgroup {
+        background-color: var(--popover);
+        color: var(--popover-foreground);
     }
 
     .hg-theme-default {

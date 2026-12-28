@@ -1,10 +1,16 @@
 import { KeyboardInfo } from "../types/keyboard.types";
 import { PendingChange } from "./changes.service";
 import { customValueService } from "./custom-value.service";
+import { boardStoresComboNames } from "@/utils/combo-name-storage";
 import { LabelService } from "./label.service";
 import { usbInstance } from "./usb.service";
 import { keyService } from "./key.service";
 import { NO_SELECTION } from "./fragment.service";
+import { NOT_LAYOUT_VALUES } from "../utils/touchpad-tuning";
+
+import { usableTapdanceTerm } from "../utils/tapdance-term";
+import { hasAppRules, sameRules, writeAppRules } from "./app-rules";
+import { rememberAppKeys } from "../utils/app-rule-keys";
 
 /** A keycode as the firmware stores it: entries read from a file hold names, the board's hold names or numbers. */
 const kc = (value: unknown): number => typeof value === "string" ? keyService.parse(value) : Number(value ?? 0);
@@ -17,7 +23,10 @@ const kc = (value: unknown): number => typeof value === "string" ? keyService.pa
  */
 const canonical: Record<string, (entry: any) => unknown> = {
     combos: c => [[0, 1, 2, 3].map(i => kc(c.keys?.[i] ?? 0)), kc(c.output), (c.options ?? 0) >>> 0],
-    tapdances: t => [kc(t.tap), kc(t.hold), kc(t.doubletap), kc(t.taphold), t.tapping_term ?? 200, t.enabled !== false],
+    // Every tap dance write turns it on, so `enabled` isn't compared. The board's terms are
+    // read as stored (an unused slot reads 0) and a file's unusable term loads as 200: an
+    // unusable term compares as the 200 a file holds in its place, so neither is a change.
+    tapdances: t => [kc(t.tap), kc(t.hold), kc(t.doubletap), kc(t.taphold), usableTapdanceTerm(t.tapping_term)],
     key_overrides: o => [kc(o.trigger), kc(o.replacement), (o.layers ?? 0xFFFF) >>> 0, o.trigger_mods || 0, o.negative_mod_mask || 0, o.suppressed_mods || 0, o.options || 0],
     alt_repeat_keys: a => [kc(a.keycode), kc(a.alt_keycode), a.allowed_mods || 0, a.options || 0],
     // The board's reader drops empty sequence slots, so compare without them.
@@ -181,11 +190,14 @@ export class ImportService {
             }
         }
 
-        // Board labels only. Combo names (cosmetic.combos) stay in Keybard: the
-        // preflight already put them in newKb, and nothing is written for them.
+        // Board labels. Combo names (cosmetic.combos) are written only to firmware
+        // that stores them; elsewhere they stay in Keybard (the preflight already
+        // put them in newKb, and nothing is written for them).
         const labels = services.labelService ?? new LabelService(usbInstance);
         if ((currentKb.svil_proto ?? 0) >= 2) {
-            for (const [field, kind, count] of [["layer", "layer", currentKb.layers], ["macros", "macro", currentKb.macro_count], ["tapdances", "tapdance", currentKb.tapdance_count]] as const) {
+            const fields = [["layer", "layer", currentKb.layers], ["macros", "macro", currentKb.macro_count], ["tapdances", "tapdance", currentKb.tapdance_count]] as const;
+            const combos = [["combos", "combo", currentKb.combo_count ?? currentKb.combos?.length]] as const;
+            for (const [field, kind, count] of [...fields, ...(boardStoresComboNames(currentKb) ? combos : [])]) {
                 if (!newKb.cosmetic?.[field]) continue;
                 for (let index = 0; index < (count ?? 0); index++) {
                     const name = newKb.cosmetic[field]?.[index] ?? "";
@@ -206,6 +218,17 @@ export class ImportService {
                     if (!await services.keyboardService.updateFragmentSelection(newKb, idx, wanted)) throw new Error(`Keyboard rejected the selection for ${newKb.composition!.instances[idx].id}`);
                 }, { writeKey: `fragment:${idx}` });
             }
+        }
+
+        // App rules: one write of the whole list, to a board that has them and whose rules were read.
+        const appLayersOn = newKb.app_layers_enabled !== false;
+        if (newKb.app_rules && currentKb.app_rules && hasAppRules(currentKb.feature_flags5)
+            && (!sameRules(newKb.app_rules, currentKb.app_rules) || appLayersOn !== (currentKb.app_layers_enabled !== false))) {
+            const rules = newKb.app_rules;
+            rememberAppKeys(rules.map((rule) => rule.key ?? ""));
+            await queue("Update app rules", async () => {
+                await writeAppRules(services.appRulesLink ?? usbInstance, rules, appLayersOn);
+            }, { type: "setting", writeKey: "app-rules" });
         }
 
         // 6. Sync QMK Settings
@@ -236,6 +259,8 @@ export class ImportService {
             const channelsToSave = new Set<number>();
 
             for (const entry of newKb.custom_values) {
+                // Per-board settings that aren't layout (the touchpad mode) are never imported.
+                if (NOT_LAYOUT_VALUES.includes(entry.key)) continue;
                 const menuEntry = menuRefMap.get(entry.key);
                 if (!menuEntry) {
                     console.warn(`[Import] Custom value key "${entry.key}" not found in connected keyboard menus, skipping`);

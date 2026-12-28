@@ -1,18 +1,17 @@
-import { ArrowLeft, BookOpen, Keyboard, ListOrdered, LucideIcon, Mouse, PanelLeftClose, PanelLeftOpen, Piano, Rocket, Settings } from "lucide-react";
+import { ArrowLeft, BookOpen, Ellipsis, Keyboard, ListOrdered, LucideIcon, Mouse, PanelLeftClose, PanelLeftOpen, Piano, Rocket, Settings } from "lucide-react";
 import KeybardLogo from "@/components/icons/KeybardLogo";
 import PointingDeviceBall01Icon from "@/components/icons/PointingDeviceBall01Icon";
 import LayoutLayersIcon from "@/components/icons/LayoutLayersIcon";
-import AltRepeatArrowsIcon from "@/components/icons/AltRepeatArrowsIcon";
 import GraduationCapIcon from "@/components/icons/GraduationCapIcon";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { OverlayDialog, overlayRequested } from "@/features/trainer/OverlayDialog";
+import { HostSettingsSync } from "@/features/trainer/HostSettingsSync";
 
 import ComboIcon from "@/components/ComboIcon";
 import { isExcludedMenu, getIconForMenu } from "@/constants/custom-ui-exclusions";
 
 import LayersDefaultIcon from "@/components/icons/LayersDefault";
 import MacrosIcon from "@/components/icons/MacrosIcon";
-import OverridesIcon from "@/components/icons/Overrides";
 import TapdanceIcon from "@/components/icons/Tapdance";
 import Logo from "@/components/Logo";
 import ViewfinderMark from "@/components/icons/ViewfinderMark";
@@ -28,12 +27,11 @@ import {
 import { usePanels } from "@/contexts/PanelsContext";
 import { useKeyboard } from "@/contexts/KeyboardContext";
 import { cn } from "@/lib/utils";
-import { PARANOID } from "@/lib/paranoid";
+import { MANUAL_URL } from "@/lib/manual";
 import { requestSettingsSection, settingsSectionForPanel } from "@/layout/SecondarySidebar/Panels/settings/anchor";
 import { useFirmwareUpdates } from "@/features/firmware/FirmwareUpdateProvider";
 import { bindingEditorKind, currentRailMode, isBindingEditorOpen, modalRailExitLabel, pickerCategoryForRail, effectivePickerMode, nudgeBindingEditor, reviewChoice, RAIL_BARS, RAIL_BAR_PARAM, usablePickerCategories } from "@/lib/bindingSpotlight";
-import { ALT_REPEAT_PANEL, panelAllowed, SHOW_ALT_REPEAT_SETTING } from "@/lib/altRepeatVisibility";
-import { useSettings } from "@/contexts/SettingsContext";
+import { MORE_PANEL, railPanelFor } from "@/lib/morePanel";
 
 // --- Constants ---
 const MENU_ITEM_GAP_PX = 42; // Matches Gap-4 (16px) + Button Height (26px)
@@ -82,29 +80,29 @@ export const primarySidebarItems: SidebarItem[] = [
 const SHOW_LEADERS = true;
 
 /**
- * The binding group of the rail. Alt-Repeat is the last item, only when its app
- * preference is on. Typing behavior is set up once, so it lives in Settings.
+ * The binding group of the rail: Combos, Leaders, More. More holds the editors most people never need
+ * (Overrides, Alt-Repeat and, on firmware with app rules, App Layers; see MorePanel), and stays marked while
+ * one of them is open. Typing behavior is set up once, so it lives in Settings.
  */
-export function featureSidebarItemsFor(showAltRepeat: boolean): SidebarItem[] {
-    return [
-        ...(SHOW_LEADERS ? [{ title: "Leaders", url: "leaders", icon: ListOrdered }] : []),
-        { title: "Combos", url: "combos", icon: ComboIcon },
-        { title: "Overrides", url: "overrides", icon: OverridesIcon },
-        ...(showAltRepeat ? [{ title: "Alt-Repeat", url: ALT_REPEAT_PANEL, icon: AltRepeatArrowsIcon }] : []),
-    ];
-}
-
-// Hardware (clusters, pointing devices, ball color) is set up once, so it lives in Settings.
-const layoutSidebarItems: SidebarItem[] = [
-    { title: "Layouts", url: "layouts", icon: LayoutLayersIcon },
-    { title: "Overlay", url: "trainer", icon: GraduationCapIcon },
+export const featureSidebarItems: SidebarItem[] = [
+    { title: "Combos", url: "combos", icon: ComboIcon },
+    ...(SHOW_LEADERS ? [{ title: "Leaders", url: "leaders", icon: ListOrdered }] : []),
+    { title: "More", url: MORE_PANEL, icon: Ellipsis },
 ];
 
-const footerItems: SidebarItem[] = [
+// Layouts stands alone. Hardware (clusters, pointing devices, ball color) is set up once, so it lives in Settings.
+export const layoutSidebarItems: SidebarItem[] = [
+    { title: "Layouts", url: "layouts", icon: LayoutLayersIcon },
+];
+
+// Help and the desktop overlay, with Settings last.
+export const footerItems: SidebarItem[] = [
     { title: "Quick Start", url: "quickstart", icon: Rocket },
-    // The user manual is published beside the app (see build/manual.ts). Keybard
-    // Paranoid is a single offline file, so it has no manual to link to.
-    ...(PARANOID ? [] : [{ title: "Manual", url: "manual", icon: BookOpen, href: `${import.meta.env.BASE_URL}manual/` }]),
+    // The manual is the Keybard section of the docs site, opened in a new tab by the
+    // person's click (Keybard Paranoid too: the page itself requests nothing).
+    { title: "Manual", url: "manual", icon: BookOpen, href: MANUAL_URL },
+    // The desktop overlay is a separate app: the item opens a small dialog, not a panel.
+    { title: "Overlay", url: "trainer", icon: GraduationCapIcon },
     { title: "Settings", url: "settings", icon: Settings },
 ];
 
@@ -242,7 +240,6 @@ const AppSidebar = () => {
         itemToEdit,
         pickerMode,
         setPickerMode,
-        bindingTypeToEdit,
         handleCloseEditor,
     } = usePanels();
     // While a binding editor is open, the rail's picker categories switch the
@@ -264,7 +261,7 @@ const AppSidebar = () => {
         setSwapped(true);
     }
     const railSpotlight = (url: string): RailSpotlight | undefined =>
-        !editing || railModal ? undefined : railCollapse ? "cover" : pickerCategoryForRail(url, activePanel) ? "lift" : url === activePanel ? "origin" : "cover";
+        !editing || railModal ? undefined : railCollapse ? "cover" : pickerCategoryForRail(url, activePanel) ? "lift" : url === railPanelFor(activePanel) ? "origin" : "cover";
     useEffect(() => {
         if (railMode !== "collapse") return;
         const root = document.documentElement;
@@ -287,21 +284,8 @@ const AppSidebar = () => {
     // Owner review: ?railBar=flush|gap2|kiss (unset is flush).
     const railBar = useMemo(() => reviewChoice(window.location.search, RAIL_BAR_PARAM, RAIL_BARS), []);
 
-    // Alt-Repeat is an app preference, off by default. Turning it off while its
-    // panel or editor is open closes them; the board's entries are untouched.
-    const { getSetting } = useSettings();
-    const showAltRepeat = getSetting(SHOW_ALT_REPEAT_SETTING) === true;
-    const featureSidebarItems = useMemo(() => featureSidebarItemsFor(showAltRepeat), [showAltRepeat]);
-    useEffect(() => {
-        const editingAltRepeat = itemToEdit !== null && !panelAllowed(bindingTypeToEdit, showAltRepeat);
-        if (panelAllowed(activePanel, showAltRepeat) && !editingAltRepeat) return;
-        setItemToEdit(null);
-        setAlternativeHeader(false);
-        setPanelToGoBack(null);
-        handleCloseDetails();
-    }, [activePanel, itemToEdit, bindingTypeToEdit, showAltRepeat, setItemToEdit, setAlternativeHeader, setPanelToGoBack, handleCloseDetails]);
-
-
+    // The editors under More (Overrides, Alt-Repeat, App Layers) are marked on the rail as More.
+    const railPanel = railPanelFor(activePanel);
 
     const handleItemSelect = useCallback(
         (selected: SidebarItem) => {
@@ -319,7 +303,7 @@ const AppSidebar = () => {
                 const category = pickerCategoryForRail(item.url, activePanel);
                 if (category) setPickerMode(category);
                 // The editor's own item never leaves it: it points to the way out.
-                else if (item.url === activePanel) nudgeBindingEditor();
+                else if (item.url === railPanelFor(activePanel)) nudgeBindingEditor();
                 return;
             }
             // Panels that became cards of Settings open Settings at that card.
@@ -337,7 +321,6 @@ const AppSidebar = () => {
             if (window.innerWidth < 900) setNavigationOpen(false);
             // The desktop overlay is a separate app: a small dialog, not a panel.
             if (item.url === "trainer") { setOverlayOpen(true); return; }
-            if (!panelAllowed(item.url, showAltRepeat)) return;
             if (item.url === "matrixtester") {
                 if (activePanel === item.url) {
                     setActivePanel(null);
@@ -360,7 +343,7 @@ const AppSidebar = () => {
                 setItemToEdit(null);
             }
         },
-        [editing, railModal, railCollapse, showAltRepeat, setPickerMode, setNavigationOpen, activePanel, open, handleCloseDetails, setActivePanel, openDetails, setPanelToGoBack, setAlternativeHeader, setItemToEdit, setOpen]
+        [editing, railModal, railCollapse, setPickerMode, setNavigationOpen, activePanel, open, handleCloseDetails, setActivePanel, openDetails, setPanelToGoBack, setAlternativeHeader, setItemToEdit, setOpen]
     );
 
 
@@ -386,7 +369,7 @@ const AppSidebar = () => {
     }, [keyboard?.menus]);
 
     // While editing, the rail marks the picker category in use.
-    const markedPanel = editing ? shownPickerMode : activePanel;
+    const markedPanel = editing ? shownPickerMode : railPanel;
     const activeTopIndex = topSectionItems.findIndex((item) => item.url === markedPanel);
     const activeMiddleIndex = middleSectionItems.findIndex((item) => item.url === markedPanel);
     const activeFeatureIndex = featureSidebarItems.findIndex((item) => item.url === markedPanel);
@@ -450,6 +433,7 @@ const AppSidebar = () => {
 
     return (
         <>
+            <HostSettingsSync />
             <OverlayDialog open={overlayOpen} onOpenChange={setOverlayOpen} />
             {/* Hidden file input for import */}
 
@@ -583,7 +567,7 @@ const AppSidebar = () => {
                                     key={item.url}
                                     item={item}
                                     isActive={markedPanel === item.url}
-                                    isPreviousPanel={panelToGoBack === item.url}
+                                    isPreviousPanel={railPanelFor(panelToGoBack) === item.url}
                                     alternativeHeader={alternativeHeader && !editing}
                                     isCollapsed={isCollapsed}
                                     onClick={handleItemSelect}
@@ -598,7 +582,7 @@ const AppSidebar = () => {
                                     key={item.url}
                                     item={item}
                                     isActive={markedPanel === item.url}
-                                    isPreviousPanel={panelToGoBack === item.url}
+                                    isPreviousPanel={railPanelFor(panelToGoBack) === item.url}
                                     alternativeHeader={alternativeHeader && !editing}
                                     isCollapsed={isCollapsed}
                                     onClick={handleItemSelect}
@@ -616,7 +600,7 @@ const AppSidebar = () => {
                                     key={item.url}
                                     item={item}
                                     isActive={markedPanel === item.url}
-                                    isPreviousPanel={panelToGoBack === item.url}
+                                    isPreviousPanel={railPanelFor(panelToGoBack) === item.url}
                                     alternativeHeader={alternativeHeader && !editing}
                                     isCollapsed={isCollapsed}
                                     onClick={handleItemSelect}
@@ -632,7 +616,7 @@ const AppSidebar = () => {
                                     key={item.url}
                                     item={item}
                                     isActive={markedPanel === item.url}
-                                    isPreviousPanel={panelToGoBack === item.url}
+                                    isPreviousPanel={railPanelFor(panelToGoBack) === item.url}
                                     alternativeHeader={alternativeHeader && !editing}
                                     isCollapsed={isCollapsed}
                                     onClick={handleItemSelect}
@@ -648,7 +632,7 @@ const AppSidebar = () => {
                                     key={item.url}
                                     item={item}
                                     isActive={markedPanel === item.url}
-                                    isPreviousPanel={panelToGoBack === item.url}
+                                    isPreviousPanel={railPanelFor(panelToGoBack) === item.url}
                                     alternativeHeader={alternativeHeader && !editing}
                                     isCollapsed={isCollapsed}
                                     onClick={handleItemSelect}
@@ -659,7 +643,7 @@ const AppSidebar = () => {
                         </SidebarMenu>
                     </div>
 
-                    {/* Footer section - Quick Start, Manual, About, Settings */}
+                    {/* Footer section - Quick Start, Manual, Overlay, Settings */}
                     <div className="py-2 mb-3">
                         <SidebarMenu className="relative">
                             {activeFooterIndex !== -1 && !editing && <SlidingIndicator y={activeFooterIndex * MENU_ITEM_GAP_PX} />}
