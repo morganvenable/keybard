@@ -131,7 +131,9 @@ export const TypingSurface = forwardRef<TypingSurfaceHandle, TypingSurfaceProps>
     }, [standalone]);
 
     const chars = run.textInput.chars;
-    const words = useMemo(() => tokens(chars), [chars, version]);
+    // Wrong characters are never drawn in the text (Monkeytype's "below"): keybr keeps them after the
+    // typed ones when Stop on error is off, and the expected character shows them underneath instead.
+    const words = useMemo(() => tokens(chars.filter((char) => (char.attrs & Attr.Garbage) === 0)), [chars, version]);
     const typo = run.typoPending;
     const typedMiss = run.typedMiss;
     const typedMark = typo && typedMiss ? typedMarkLabel(typedMiss) : null;
@@ -149,14 +151,15 @@ export const TypingSurface = forwardRef<TypingSurfaceHandle, TypingSurfaceProps>
 
     // The mark is centered on its character; near the card's edges it slides inward so it isn't clipped.
     useLayoutEffect(() => {
-        const mark = innerRef.current?.querySelector<HTMLElement>("[data-typed-mark]");
         const clip = innerRef.current?.parentElement;
-        if (!mark || !clip) return;
-        mark.style.marginLeft = "";
+        if (!clip) return;
         const box = clip.getBoundingClientRect();
-        const rect = mark.getBoundingClientRect();
-        const shift = rect.left < box.left ? box.left - rect.left : rect.right > box.right ? box.right - rect.right : 0;
-        if (shift) mark.style.marginLeft = `${shift}px`;
+        for (const mark of innerRef.current!.querySelectorAll<HTMLElement>("[data-typed-mark]")) {
+            mark.style.marginLeft = "";
+            const rect = mark.getBoundingClientRect();
+            const shift = rect.left < box.left ? box.left - rect.left : rect.right > box.right ? box.right - rect.right : 0;
+            if (shift) mark.style.marginLeft = `${shift}px`;
+        }
     }, [typedMark, version, offset]);
 
     const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -178,29 +181,41 @@ export const TypingSurface = forwardRef<TypingSurfaceHandle, TypingSurfaceProps>
         return flat.slice(start, end < 0 ? undefined : end);
     }, [run, pos, version]);
 
+    const renderMark = (label: string, which: "current" | "passed") => (
+        <span
+            aria-hidden="true"
+            data-typed-mark={which}
+            className={cn(TYPED_MARK, compact ? "-mt-[3px] text-[14px]" : "-mt-[4px] text-[18px]", "leading-none")}
+        >
+            {label === "␣"
+                // The ␣ glyph is a speck at mark size: draw the same bracket from the mark's own color.
+                ? <span data-space-glyph className="inline-block h-[0.35em] w-[0.8em] border-2 border-t-0 border-current" />
+                : label}
+        </span>
+    );
+
     const renderGlyph = ({ char, index, cursor }: Glyph): ReactNode => {
         const isSpace = char.codePoint === 0x20;
         const typed = (char.attrs & Attr.Hit) !== 0;
-        // Garbage: a wrong character keybr keeps in the text when Stop on error is off. It gets
-        // the missed style too, so every error has its non-color cue (§5.12).
-        const garbage = (char.attrs & Attr.Garbage) !== 0;
-        const missed = garbage || (char.attrs & Attr.Miss) !== 0;
+        const missed = (char.attrs & Attr.Miss) !== 0;
         const pending = !typed && !missed;
+        // A position a recovery passed with a wrong character on it keeps that character underneath.
+        const passed = missed ? run.typedAt(index) : null;
+        const passedMark = passed ? typedMarkLabel(passed) : null;
         const layer = pending && layerUnderlines && resolution ? resolution.primary(char.codePoint)?.layer ?? defaultLayer : defaultLayer;
         const underline = pending && layer !== defaultLayer;
-        // A wrongly typed space shows as a dot, or its underline would be all there is to see.
-        const text = isSpace ? (showSpaces || garbage ? "·" : " ") : String.fromCodePoint(char.codePoint);
+        const text = isSpace ? (showSpaces ? "·" : " ") : String.fromCodePoint(char.codePoint);
         return (
             <span
                 key={index}
                 data-cursor={cursor || undefined}
-                data-glyph={garbage ? "garbage" : missed ? "missed" : typed ? "typed" : "pending"}
+                data-glyph={missed ? "missed" : typed ? "typed" : "pending"}
                 className={cn(
-                    cursor && "relative",
+                    (cursor || passedMark != null) && "relative",
                     typed && "text-kb-ink",
-                    missed && MISSED,
+                    // With the typed character shown below, a character drops the wavy line, which the mark would cross.
+                    missed && (passedMark != null ? "text-kb-red" : MISSED),
                     pending && (isSpace && showSpaces ? "text-muted-foreground/50" : "text-muted-foreground"),
-                    // With the typed character shown below, the current character drops the wavy line, which the mark would cross.
                     cursor && typo && cn(typedMark != null ? "text-kb-red" : MISSED, MISSED_CURRENT),
                     underline && "underline decoration-[3px] underline-offset-[6px]",
                 )}
@@ -208,18 +223,8 @@ export const TypingSurface = forwardRef<TypingSurfaceHandle, TypingSurfaceProps>
             >
                 {cursor && <span aria-hidden="true" data-caret className="absolute left-0 top-1/2 -translate-y-1/2 h-8 w-0.5 bg-kb-ink motion-safe:transition-transform duration-75" />}
                 {text}
-                {cursor && typedMark != null && (
-                    <span
-                        aria-hidden="true"
-                        data-typed-mark
-                        className={cn(TYPED_MARK, compact ? "-mt-[3px] text-[14px]" : "-mt-[4px] text-[18px]", "leading-none")}
-                    >
-                        {typedMark === "␣"
-                            // The ␣ glyph is a speck at mark size: draw the same bracket from the mark's own color.
-                            ? <span data-space-glyph className="inline-block h-[0.35em] w-[0.8em] border-2 border-t-0 border-current" />
-                            : typedMark}
-                    </span>
-                )}
+                {cursor && typedMark != null && renderMark(typedMark, "current")}
+                {passedMark != null && renderMark(passedMark, "passed")}
             </span>
         );
     };

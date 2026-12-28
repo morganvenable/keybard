@@ -138,11 +138,56 @@ describe('LessonRun.typedMiss (Stop on error)', () => {
         expect(r.typedMiss).toBeNull();
     });
 
-    it('Stop on error off keeps no mark: the wrong characters are in the text already', () => {
-        const r = run('abc', { stopOnError: false });
-        r.onInput(key('x'));
+    it.each([true, false])('Stop on error off (Forgive errors %s): the latest wrong key, and a backspace shows the one before', (forgiveErrors) => {
+        const r = run('abc', { stopOnError: false, forgiveErrors });
+        for (const c of 'xyz') r.onInput(key(c));
         expect(r.typoPending).toBe(true);
+        expect(r.textInput.pos).toBe(0);
+        expect(label(r)).toBe('z');
+        r.onInput(backspace());
+        expect(label(r)).toBe('y');
+        r.onInput(backspace());
+        r.onInput(backspace());
         expect(r.typedMiss).toBeNull();
+    });
+
+    it('Stop on error off, Forgive errors off: the right key refused while wrong ones wait leaves the latest wrong one', () => {
+        const r = run('abc', { stopOnError: false, forgiveErrors: false });
+        r.onInput(key('x'));
+        r.onInput(key('a'));
+        expect(r.textInput.pos).toBe(0);
+        expect(label(r)).toBe('x');
+        r.onInput(backspace());
+        expect(label(r)).toBe('x');
+        r.onInput(backspace());
+        expect(r.typedMiss).toBeNull();
+    });
+
+    it.each([true, false])('a replaced-character recovery keeps the wrong key on the passed position (Stop on error %s)', (stopOnError) => {
+        const r = run('abcdef', { stopOnError, forgiveErrors: true });
+        for (const c of 'xbcd') r.onInput(key(c));
+        expect(r.textInput.pos).toBe(4);
+        expect(r.typedMiss).toBeNull();
+        expect(r.typedAt(0)).toEqual({ codePoint: cp('x'), lineBreak: false });
+        expect(r.typedAt(1)).toBeNull();
+        // Stats unchanged: the passed position is still one miss with what was typed.
+        expect(r.events.filter((e) => e.kind === 'miss').map((e) => e.typed)).toEqual([cp('x')]);
+    });
+
+    it('a skipped-character recovery leaves no typed key (nothing was typed there)', () => {
+        const r = run('abcdef', { stopOnError: false, forgiveErrors: true });
+        for (const c of 'bcd') r.onInput(key(c));
+        expect(r.textInput.pos).toBe(4);
+        expect(r.typedAt(0)).toBeNull();
+    });
+
+    it('a word backspace takes back the passed positions and their typed keys', () => {
+        const r = run('abcdef gh', { stopOnError: true, forgiveErrors: true });
+        for (const c of 'xbcd') r.onInput(key(c));
+        expect(r.typedAt(0)).not.toBeNull();
+        r.onInput(clearWord());
+        expect(r.textInput.pos).toBe(0);
+        expect(r.typedAt(0)).toBeNull();
     });
 
     it('a keystroke dropped for Caps Lock leaves no mark', () => {
