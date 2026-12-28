@@ -3,7 +3,7 @@ import { resolveKeymap } from '@/features/practice/keymap/resolver';
 import { LessonRun } from '@/features/practice/state/lessonRun';
 import type { TextInputSettings } from '@/features/practice/vendor/keybr/textinput/index.ts';
 import type { IInputEvent, IKeyboardEvent } from '@/features/practice/vendor/keybr/textinput-events/index.ts';
-import { typedMarkLabel } from '@/features/practice/ui/typedMark';
+import { typedMarkLabel, typedMarkSpoken } from '@/features/practice/ui/typedMark';
 import { svalDefault } from '../fixtures/boards';
 
 // A wrong keystroke with Stop on error on: the run keeps the character the OS produced, so the text
@@ -54,7 +54,7 @@ describe('LessonRun.typedMiss (Stop on error)', () => {
         expect(label(r)).toBe('x');
     });
 
-    it('a Space where a letter was wanted is a miss only after a typo (keybr ignores a lone stray Space), and shows as Space', () => {
+    it('a Space where a letter was wanted is a miss only after a typo (keybr ignores a lone stray Space), and shows as ␣', () => {
         const r = run('abc');
         r.onInput(key(' '));
         expect(r.typoPending).toBe(false);
@@ -62,15 +62,15 @@ describe('LessonRun.typedMiss (Stop on error)', () => {
         r.onInput(key('x'));
         r.onInput(key(' '));
         expect(r.typedMiss).toEqual({ codePoint: 0x20, lineBreak: false });
-        expect(label(r)).toBe('Space');
+        expect(label(r)).toBe('␣');
     });
 
-    it('Enter shows as Enter, not as the space the lesson takes it for', () => {
+    it('Enter shows as ↵, not as the space the lesson takes it for', () => {
         const r = run('abc');
         r.onInput(key('x'));
         r.onInput(enter());
         expect(r.typedMiss).toEqual({ codePoint: 0x20, lineBreak: true });
-        expect(label(r)).toBe('Enter');
+        expect(label(r)).toBe('↵');
     });
 
     it('repeated misses on one position show the latest character', () => {
@@ -158,14 +158,26 @@ describe('typedMarkLabel', () => {
     it.each([
         [{ codePoint: cp('e'), lineBreak: false }, 'e'],
         [{ codePoint: cp('É'), lineBreak: false }, 'É'],
-        [{ codePoint: 0x20, lineBreak: false }, 'Space'],
-        [{ codePoint: 0xa0, lineBreak: false }, 'Space'],
-        [{ codePoint: 0x09, lineBreak: false }, 'Tab'],
-        [{ codePoint: 0x20, lineBreak: true }, 'Enter'],
+        [{ codePoint: 0x20, lineBreak: false }, '␣'],
+        [{ codePoint: 0xa0, lineBreak: false }, '␣'],
+        [{ codePoint: 0x09, lineBreak: false }, '⇥'],
+        [{ codePoint: 0x20, lineBreak: true }, '↵'],
         [{ codePoint: 0x200b, lineBreak: false }, 'U+200B'],
         [{ codePoint: 0x07, lineBreak: false }, 'U+0007'],
         [{ codePoint: 0x1f600, lineBreak: false }, '😀'],
     ])('%o shows as %s', (miss, shown) => {
         expect(typedMarkLabel(miss)).toBe(shown);
+    });
+});
+
+describe('typedMarkSpoken', () => {
+    it.each([
+        [{ codePoint: 0x20, lineBreak: false }, 'Space'],
+        [{ codePoint: 0xa0, lineBreak: false }, 'Space'],
+        [{ codePoint: 0x09, lineBreak: false }, 'Tab'],
+        [{ codePoint: 0x20, lineBreak: true }, 'Enter'],
+        [{ codePoint: cp('q'), lineBreak: false }, 'q'],
+    ])('%o is read as %s', (miss, spoken) => {
+        expect(typedMarkSpoken(miss)).toBe(spoken);
     });
 });

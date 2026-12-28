@@ -593,7 +593,7 @@ The sample words are illustrative. With only a s d f j k l unlocked and `j` focu
 #### Text card
 
 - Card classes: `bg-kb-surface text-kb-ink rounded-2xl shadow-lg border border-gray-200 dark:border-neutral-700 px-10 py-8`, height fixed at 3 lines.
-- Text is Inter `text-[28px] leading-[40px] font-medium`. The current line stays on line 2 after the first line is complete (keybr scrolling behavior, [up] `packages/keybr-textinput-ui`).
+- Text is Inter `text-[28px] leading-[52px] font-medium`. The current line stays on line 2 after the first line is complete (keybr scrolling behavior, [up] `packages/keybr-textinput-ui`).
 
 | Glyph | Style |
 |---|---|
@@ -601,7 +601,7 @@ The sample words are illustrative. With only a s d f j k l unlocked and `j` focu
 | typed correctly | `text-kb-ink` |
 | typed after a miss (recovered) | `text-kb-red underline decoration-wavy decoration-2 decoration-kb-red underline-offset-[6px]` |
 | current character after a miss (stop-on-error) | the recovered style plus `bg-kb-red/15 rounded-sm` |
-| what was typed instead (stop-on-error) | a tag on the current character: `bg-kb-red text-white` (4.7:1), 15 px (13 px compact), semibold. It shows the character the OS produced (the input event's text, so the user's OS layout), or `Space`, `Enter`, `Tab`. It sits under the character on the text's first line and above it otherwise, slides inward at the card's edges, and overlays the next or previous line, so the text never moves. Backspace or the right character removes it; another miss replaces it. With Stop on error off there is no tag: the wrong characters are in the text. |
+| what was typed instead (stop-on-error) | as Monkeytype's "indicate typos: below": the character the OS produced (the input event's text, so the user's OS layout), centered under the expected character in `text-kb-red dark:text-red-400` (4.7:1 light, 5.8:1 dark on the card), 18 px (14 px compact), no background. A space draws as a ␣ bracket in CSS (the glyph is a speck at that size), Enter `↵`, Tab `⇥`. Lines are 52 px (42 px compact) and the window is 8 px (6 px) taller than its lines, so the mark fits below its line without meeting the next one or being clipped, and the text never moves. While the mark shows, the current character keeps its red text and tint but drops the wavy underline, which the mark would cross. It slides inward at the card's edges. Backspace or the right character removes it; another miss replaces it. With Stop on error off there is no mark: the wrong characters are in the text. |
 | spaces | invisible by default; `·` in `text-muted-foreground/50` when **Show spaces** is on. A missed space shows as a red wavy underline on the gap. |
 | layer underline (on in Drill, off in Guided) | **pending** characters on a non-base layer get a solid `underline decoration-[3px] underline-offset-[6px]` in their layer color via inline `textDecorationColor` (data color). Once typed, the layer underline is dropped, so it never meets the error underline. |
 

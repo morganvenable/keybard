@@ -134,15 +134,18 @@ describe('Typing (§5.11)', () => {
         expect(practice.controller!.run!.textInput.pos).toBe(5);
     });
 
-    it('a miss shows the wavy red style on the current character (stop on error)', async () => {
+    it('a miss shows the current character red on a tint with the typed character below (stop on error)', async () => {
         await startController();
         renderPage();
         clickCard();
         const expected = practice.controller!.run!.expected!;
         act(() => typeChar(textarea(), expected === 0x71 ? 'z' : 'q'));
         const cursor = document.querySelector('[data-cursor]') as HTMLElement;
-        expect(cursor.className).toContain('decoration-wavy');
+        expect(cursor.className).toContain('text-kb-red');
         expect(cursor.className).toContain('bg-kb-red/15');
+        // The typed character below is the non-color cue; the wavy line returns when no mark shows (see below).
+        expect(cursor.querySelector('[data-typed-mark]')).not.toBeNull();
+        expect(cursor.className).not.toContain('decoration-wavy');
     });
 
     it('leaving the textarea (Tab) pauses, and keystrokes are ignored while paused', async () => {
@@ -461,7 +464,7 @@ describe('Typed character on a miss (Stop on error)', () => {
         ['punctuation', ';', ';'],
         ['a shifted character', 'Q', 'Q'],
         ['a shifted symbol', '?', '?'],
-    ])('shows %s typed instead, on the current character in the error tag', async (_name, pick, shown) => {
+    ])('shows %s typed instead, below the current character in red', async (_name, pick, shown) => {
         await startController();
         renderPage();
         clickCard();
@@ -476,13 +479,21 @@ describe('Typed character on a miss (Stop on error)', () => {
         // On the current character (the caret's glyph), which keeps its expected character.
         const glyph = tag!.parentElement!;
         expect(glyph.hasAttribute('data-cursor')).toBe(true);
+        // The mark replaces the wavy underline on the current character (it would cross it); the red text and tint stay.
+        expect(glyph.className).not.toContain('decoration-wavy');
+        expect(glyph.className).toContain('text-kb-red');
+        expect(glyph.className).toContain('bg-kb-red/15');
         expect(glyph.firstChild?.nextSibling?.textContent).toBe(String.fromCodePoint(expected));
-        expect(tag!.className).toContain('bg-kb-red');
+        // Monkeytype's "indicate typos: below": plain red text under the character, no badge.
+        expect(tag!.className).toContain('text-kb-red');
+        expect(tag!.className).toContain('dark:text-red-400');
+        expect(tag!.className).not.toMatch(/(^|\s)(bg-|rounded|shadow)/);
         expect(tag!.className).toContain('absolute');
+        expect(tag!.className).toContain('top-full');
         expect(announce()).toBe(`Typed ${tag!.textContent}`);
     });
 
-    it('shows Space for a space typed where a letter was wanted (a miss after a typo; a lone stray Space is ignored)', async () => {
+    it('shows ␣ for a space typed where a letter was wanted (a miss after a typo; a lone stray Space is ignored)', async () => {
         await startController();
         renderPage();
         clickCard();
@@ -492,10 +503,12 @@ describe('Typed character on a miss (Stop on error)', () => {
         expect(mark()).toBeNull();
         act(() => typeChar(textarea(), wrongFor(practice.controller!.run!.expected!, 'q')));
         act(() => typeChar(textarea(), ' '));
-        expect(mark()?.textContent).toBe('Space');
+        // A space draws as a ␣ bracket (the glyph is a speck at mark size).
+        expect(mark()?.querySelector('[data-space-glyph]')).not.toBeNull();
+        expect(announce()).toBe('Typed Space');
     });
 
-    it('shows Enter for Enter', async () => {
+    it('shows ↵ for Enter', async () => {
         await startController();
         renderPage();
         clickCard();
@@ -503,7 +516,8 @@ describe('Typed character on a miss (Stop on error)', () => {
         if (practice.controller!.run!.expected === 0x20) typeNext(1);
         act(() => typeChar(textarea(), wrongFor(practice.controller!.run!.expected!, 'q')));
         act(() => { textarea().dispatchEvent(new InputEvent('input', { inputType: 'insertLineBreak', bubbles: true })); });
-        expect(mark()?.textContent).toBe('Enter');
+        expect(mark()?.textContent).toBe('↵');
+        expect(announce()).toBe('Typed Enter');
     });
 
     it('shows the latest character on repeated misses, and clears on backspace and the right character', async () => {
@@ -517,6 +531,8 @@ describe('Typed character on a miss (Stop on error)', () => {
         expect(mark()?.textContent).toBe(wrongFor(expected, 'j'));
         backspace();
         expect(mark()).toBeNull();
+        // Still a pending typo, without a mark: the current character keeps its wavy underline.
+        expect((document.querySelector('[data-cursor]') as HTMLElement).className).toContain('decoration-wavy');
         act(() => typeChar(textarea(), wrongFor(expected, 'q')));
         expect(mark()).not.toBeNull();
         const typedBefore = typedCount();
@@ -528,7 +544,7 @@ describe('Typed character on a miss (Stop on error)', () => {
         expect(typedCount()).toBe(typedBefore);
     });
 
-    it('sits under the character on the first line, so it is not clipped', async () => {
+    it('sits under the character, in room each line keeps below its text', async () => {
         await startController();
         renderPage();
         clickCard();
@@ -537,6 +553,10 @@ describe('Typed character on a miss (Stop on error)', () => {
         act(() => typeChar(textarea(), wrongFor(expected, 'q')));
         expect(mark()!.className).toContain('top-full');
         expect(mark()!.className).not.toContain('bottom-full');
+        // 52 px lines for 28 px text: the 18 px mark fits below its line without meeting the next.
+        const lines = mark()!.closest('[aria-hidden="true"].overflow-hidden') as HTMLElement;
+        expect(lines.className).toContain('leading-[52px]');
+        expect(mark()!.className).toContain('text-[18px]');
     });
 
     it.each([
